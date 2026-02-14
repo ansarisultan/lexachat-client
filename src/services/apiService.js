@@ -1,25 +1,30 @@
 import axios from "axios";
 
-// Automatically detect environment
+const normalizeApiBase = (value) => {
+  if (!value) return value;
+  const trimmed = value.trim().replace(/\/+$/, "");
+  if (!trimmed) return "/api";
+  return trimmed.endsWith("/api") ? trimmed : `${trimmed}/api`;
+};
+
 const getApiBaseUrl = () => {
+  const envBaseUrl = normalizeApiBase(import.meta.env?.VITE_API_BASE_URL);
+  if (envBaseUrl) {
+    return envBaseUrl;
+  }
+
   if (typeof window === "undefined") return "/api";
 
   const host = window.location.hostname;
-  const isLocal =
-    host === "localhost" ||
-    host === "127.0.0.1" ||
-    host === "::1";
+  const isLocal = host === "localhost" || host === "127.0.0.1" || host === "::1";
 
-  // Local development → backend on port 5000
   if (isLocal) {
     return "http://localhost:5000/api";
   }
 
-  // Production → use relative path (proxy or same domain)
   return "/api";
 };
 
-// ⚠️ Always prefer automatic detection over env override
 const baseURL = getApiBaseUrl();
 
 const client = axios.create({
@@ -30,7 +35,6 @@ const client = axios.create({
   withCredentials: true,
 });
 
-// Attach token if exists
 const storedToken = localStorage.getItem("token");
 if (storedToken) {
   client.defaults.headers.common["Authorization"] = `Bearer ${storedToken}`;
