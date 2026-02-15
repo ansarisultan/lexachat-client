@@ -8,7 +8,7 @@ import {
   Sparkles,
   ChevronRight,
   ShieldCheck,
-  Crown
+  Globe
 } from 'lucide-react';
 
 const Header = ({
@@ -17,13 +17,18 @@ const Header = ({
   messageCount,
   setSidebarOpen,
   mode = 'local',
-  userName = 'User'
+  userName = 'User',
+  webSearchEnabled = true,
+  onToggleWebSearch
 }) => {
   const [isHovering, setIsHovering] = useState(false);
   const isSessionMode = mode === 'session';
+  const headerShellClass = isSessionMode
+    ? 'border-electric-cyan/20 bg-gradient-to-r from-primary-bg/88 via-secondary-bg/88 to-primary-bg/88 shadow-[0_12px_45px_-30px_rgba(0,229,255,0.55)]'
+    : 'border-gray-800/50 bg-primary-bg/90';
 
   return (
-    <div className="sticky top-0 z-30 py-3 px-4 md:px-6 border-b border-gray-800/50 bg-primary-bg/90 backdrop-blur-xl animate-soft-drop">
+    <div className={`sticky top-0 z-30 py-3 px-4 md:px-6 border-b backdrop-blur-xl animate-soft-drop ${headerShellClass}`}>
       <div className="max-w-[2000px] mx-auto flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 md:gap-4 flex-1 min-w-0">
           <button
@@ -60,7 +65,7 @@ const Header = ({
               <div className="flex items-center gap-2 text-xs md:text-sm text-gray-400 mt-1">
                 <MessageSquare className="w-3 h-3 md:w-4 md:h-4 flex-shrink-0" />
                 <span className="truncate">{sessionName}</span>
-                <span className="hidden sm:inline">• {messageCount} messages</span>
+                <span className="hidden sm:inline">â€¢ {messageCount} messages</span>
                 {isSessionMode && (
                   <span className="hidden lg:inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-electric-cyan/30 bg-electric-cyan/10 text-electric-cyan">
                     <ShieldCheck className="w-3 h-3" />
@@ -73,16 +78,23 @@ const Header = ({
         </div>
 
         <div className="flex items-center gap-2 md:gap-3 flex-shrink-0">
-          {isSessionMode && (
-            <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl border border-yellow-400/30 bg-gradient-to-r from-yellow-500/10 to-neon-purple/15 text-gray-200">
-              <Crown className="w-4 h-4 text-yellow-300" />
-              <span className="text-xs font-medium truncate max-w-[120px]">{userName}</span>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={onToggleWebSearch}
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border transition-colors ${
+              webSearchEnabled
+                ? 'border-electric-cyan/40 bg-electric-cyan/10 text-electric-cyan'
+                : 'border-white/20 bg-secondary-bg/70 text-gray-300'
+            }`}
+            title={webSearchEnabled ? 'Web search is enabled' : 'Web search is disabled'}
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span className="text-xs font-medium hidden sm:inline">{webSearchEnabled ? 'Web On' : 'Web Off'}</span>
+          </button>
 
           <ThemeToggle />
 
-          <div className="md:hidden px-3 py-1.5 rounded-lg bg-card-bg/80 border border-gray-700">
+          <div className="md:hidden px-3 py-1.5 rounded-lg bg-card-bg/85 border border-white/15">
             <span className="text-sm font-medium text-gray-300">
               {messageCount}
             </span>
@@ -110,3 +122,4 @@ const Header = ({
 };
 
 export default Header;
+

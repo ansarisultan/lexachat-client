@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import {
   MessageSquare,
   Trash2,
@@ -11,7 +11,6 @@ import {
   ChevronRight,
   Sparkles,
   User,
-  Crown,
   ShieldCheck,
   Activity,
   Zap
@@ -195,16 +194,16 @@ const ChatSidebar = ({
 
         {isSessionMode && (
           <div className="mt-4 welcome-frame">
-            <div className="rounded-2xl p-3">
+            <div className="rounded-2xl border border-electric-cyan/25 bg-[#0d1a33]/80 p-3">
               <div className="flex items-center gap-3 mb-3">
-                <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-electric-cyan/40 to-neon-purple/40 border border-electric-cyan/40 flex items-center justify-center text-sm font-semibold text-white">
+                <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-electric-cyan/20 to-sky-400/20 border border-electric-cyan/30 flex items-center justify-center text-sm font-semibold text-white">
                   {userInitial}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs text-electric-cyan uppercase tracking-[0.18em]">Session Vault</p>
-                  <p className="text-sm text-white truncate font-semibold">{userName}</p>
+                  <p className="text-[11px] text-electric-cyan uppercase tracking-[0.14em]">Session Vault</p>
+                  <p className="text-sm text-white truncate font-semibold leading-tight">{userName}</p>
+                  <p className="text-[11px] text-gray-400 mt-0.5">Secure cloud workspace</p>
                 </div>
-                <Crown className="w-4 h-4 text-yellow-300 shrink-0" />
               </div>
 
               <div className="grid grid-cols-3 gap-2 text-center mb-3">
@@ -289,7 +288,7 @@ const ChatSidebar = ({
                   <div className="flex items-center mt-2 text-xs text-gray-500">
                     <Clock className="w-3 h-3 mr-1" />
                     {format(new Date(session.updatedAt), 'MMM d, HH:mm')}
-                    <span className="mx-2">�</span>
+                    <span className="mx-2">•</span>
                     <span>{session.messages.length} messages</span>
                   </div>
                 </div>
@@ -373,3 +372,5 @@ const ChatSidebar = ({
 };
 
 export default ChatSidebar;
+
+

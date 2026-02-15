@@ -13,6 +13,8 @@ import { ChatProvider } from './context/ChatContext';
 import LandingPage from './components/landing/LandingPage';
 import Login from './components/auth/Login';
 import Signup from './components/auth/Signup';
+import ForgotPassword from './components/auth/ForgotPassword';
+import ResetPassword from './components/auth/ResetPassword';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 
 GlobalWorkerOptions.workerSrc = pdfWorker;
@@ -114,6 +116,10 @@ const ChatPage = () => {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [selectedTheme, setSelectedTheme] = useState(() => localStorage.getItem('lexachat-theme') || 'cyber');
   const [savingSettings, setSavingSettings] = useState(false);
+  const [webSearchEnabled, setWebSearchEnabled] = useState(() => {
+    const saved = localStorage.getItem('lexachat-web-search-enabled');
+    return saved === null ? true : saved === '1';
+  });
 
   const currentSessionIdRef = useRef(null);
   const MAX_PDF_TEXT_CHARS = 12000;
@@ -131,6 +137,10 @@ const ChatPage = () => {
   useEffect(() => {
     currentSessionIdRef.current = currentSessionId;
   }, [currentSessionId]);
+
+  useEffect(() => {
+    localStorage.setItem('lexachat-web-search-enabled', webSearchEnabled ? '1' : '0');
+  }, [webSearchEnabled]);
 
   useEffect(() => {
     const userKey = user?._id || user?.email;
@@ -377,9 +387,16 @@ const ChatPage = () => {
     return textParts.join('\n').slice(0, MAX_PDF_TEXT_CHARS);
   };
 
+  const extractTextFile = async (file) => {
+    const raw = await file.text();
+    const cleaned = raw.replace(/\r\n/g, '\n').trim();
+    return cleaned.slice(0, MAX_PDF_TEXT_CHARS);
+  };
+
   const prepareAttachments = async (attachments = []) => {
     const imageParts = [];
     const pdfParts = [];
+    const textParts = [];
     const labels = [];
 
     for (const attachment of attachments) {
@@ -407,18 +424,59 @@ const ChatPage = () => {
           pdfParts.push(`PDF: ${attachment.name}\nCould not parse this PDF. Please provide important text manually.`);
         }
       }
+
+      const extension = attachment.name?.toLowerCase().split('.').pop();
+      const isTextFile =
+        attachment.category === 'text' ||
+        attachment.type?.startsWith('text/') ||
+        ['txt', 'md', 'json', 'csv', 'js', 'jsx', 'ts', 'tsx', 'html', 'css', 'xml', 'yml', 'yaml', 'log', 'py', 'java', 'c', 'cpp', 'sql', 'sh', 'env'].includes(extension);
+
+      if (isTextFile && attachment.file) {
+        try {
+          const fileText = await extractTextFile(attachment.file);
+          if (fileText) {
+            textParts.push(`File: ${attachment.name}\n${fileText}`);
+          } else {
+            textParts.push(`File: ${attachment.name}\nThis file is empty.`);
+          }
+        } catch {
+          textParts.push(`File: ${attachment.name}\nCould not read this text file.`);
+        }
+      }
     }
 
-    return { imageParts, pdfParts, labels };
+    return { imageParts, pdfParts, textParts, labels };
   };
 
-  const buildUserContent = (text, prepared, includeImages = true) => {
+  const getAttachmentOperationInstruction = (options = {}) => {
+    const operation = options?.attachmentOperation || 'analyze';
+    const modeTag = options?.mode === 'session' ? 'Session mode is active.' : 'Local mode is active.';
+
+    const operationPromptMap = {
+      analyze: 'Analyze the attached files thoroughly and answer based on their content.',
+      summarize: 'Summarize the attached files clearly with key takeaways.',
+      extract: 'Extract key points, entities, dates, and critical facts from the attached files.',
+      compare: 'Compare the attached files and highlight similarities, differences, and conflicts.',
+      action_items: 'Create actionable next steps from the attached files with priorities.'
+    };
+
+    return `${modeTag} ${operationPromptMap[operation] || operationPromptMap.analyze}`;
+  };
+
+  const buildUserContent = (text, prepared, includeImages = true, options = {}) => {
     const textBlocks = [];
     const trimmed = (text || '').trim();
+    const hasAttachments = prepared.labels.length > 0;
 
+    if (hasAttachments) {
+      textBlocks.push(`Attachment task:\n${getAttachmentOperationInstruction(options)}`);
+    }
     if (trimmed) textBlocks.push(trimmed);
     if (prepared.pdfParts.length > 0) {
       textBlocks.push(`Attached PDF content:\n${prepared.pdfParts.join('\n\n')}`);
+    }
+    if (prepared.textParts.length > 0) {
+      textBlocks.push(`Attached file text content:\n${prepared.textParts.join('\n\n')}`);
     }
     if (prepared.labels.length > 0) {
       textBlocks.push(`Attached files:\n${prepared.labels.map((label) => `- ${label}`).join('\n')}`);
@@ -432,10 +490,10 @@ const ChatPage = () => {
     return textPrompt;
   };
 
-  const callGroqAPI = async (userMessage, attachments = []) => {
+  const callGroqAPI = async (userMessage, attachments = [], options = {}) => {
     const conversationHistory = messages.slice(-10);
     const prepared = await prepareAttachments(attachments);
-    const userContent = buildUserContent(userMessage, prepared, true);
+    const userContent = buildUserContent(userMessage, prepared, true, options);
 
     const messagesPayload = [
       {
@@ -469,7 +527,7 @@ Current date: ${new Date().toLocaleDateString()}
     ];
 
     try {
-      const response = await apiService.post('/ai/chat', { messages: messagesPayload });
+      const response = await apiService.post('/ai/chat', { messages: messagesPayload, webSearchEnabled });
       if (response.data?.success && response.data?.data?.content) {
         return response.data.data.content;
       }
@@ -480,13 +538,13 @@ Current date: ${new Date().toLocaleDateString()}
     }
 
     if (prepared.imageParts.length > 0) {
-      const fallbackUserContent = buildUserContent(userMessage, prepared, false);
+      const fallbackUserContent = buildUserContent(userMessage, prepared, false, options);
       const fallbackMessages = [
         ...messagesPayload.slice(0, -1),
         { role: 'user', content: fallbackUserContent }
       ];
 
-      const fallbackResponse = await apiService.post('/ai/chat', { messages: fallbackMessages });
+      const fallbackResponse = await apiService.post('/ai/chat', { messages: fallbackMessages, webSearchEnabled });
       if (fallbackResponse.data?.success && fallbackResponse.data?.data?.content) {
         return fallbackResponse.data.data.content;
       }
@@ -495,13 +553,21 @@ Current date: ${new Date().toLocaleDateString()}
     throw new Error('Invalid response format from backend AI API');
   };
 
-  const handleSendMessage = async (text, attachments = []) => {
+  const handleSendMessage = async (text, attachments = [], options = {}) => {
     const hasText = text.trim().length > 0;
     const hasAttachments = attachments.length > 0;
     if (!hasText && !hasAttachments) return;
 
+    const operationLabelMap = {
+      analyze: 'Analyze',
+      summarize: 'Summarize',
+      extract: 'Extract',
+      compare: 'Compare',
+      action_items: 'Action Items'
+    };
+    const operation = options?.attachmentOperation || 'analyze';
     const attachmentLine = hasAttachments
-      ? `\n\nAttached: ${attachments.map((file) => file.name).join(', ')}`
+      ? `\n\nAttached (${operationLabelMap[operation] || 'Analyze'}): ${attachments.map((file) => file.name).join(', ')}`
       : '';
     const userText = (hasText ? text : 'Sent attachments for analysis.') + attachmentLine;
 
@@ -517,7 +583,7 @@ Current date: ${new Date().toLocaleDateString()}
     setIsLoading(true);
 
     try {
-      const response = await callGroqAPI(text, attachments);
+      const response = await callGroqAPI(text, attachments, options);
       const cleanResponse = typeof response === 'string' ? response.trim() : '';
       setApiStatus('groq');
 
@@ -662,6 +728,8 @@ Current date: ${new Date().toLocaleDateString()}
           setSidebarOpen={setSidebarOpen}
           mode={isSessionMode ? 'session' : 'local'}
           userName={user?.name || user?.email || 'User'}
+          webSearchEnabled={webSearchEnabled}
+          onToggleWebSearch={() => setWebSearchEnabled((prev) => !prev)}
         />
 
         <ChatContainer
@@ -677,6 +745,7 @@ Current date: ${new Date().toLocaleDateString()}
           isLoading={isLoading}
           disabled={isLoading}
           apiStatus={apiStatus}
+          isSessionMode={isSessionMode}
         />
       </div>
 
@@ -716,6 +785,9 @@ const App = () => {
             <Route path="/" element={<LandingPage />} />
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/forgot-password/*" element={<ForgotPassword />} />
+            <Route path="/reset-password/:token" element={<ResetPassword />} />
             <Route path="/chat" element={<ChatPage />} />
             <Route path="/dashboard" element={<DashboardRoute />} />
             <Route path="*" element={<Navigate to="/" replace />} />

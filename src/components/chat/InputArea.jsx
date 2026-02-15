@@ -1,15 +1,52 @@
-import { Send, Smile, Paperclip } from 'lucide-react';
+﻿import { Send, Smile, Paperclip, X, Image as ImageIcon, FileText, Loader2 } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 
-const QUICK_EMOJIS = ['😀', '😂', '😍', '🙏', '🔥', '🚀', '👍', '🎯', '💡', '✨', '✅', '🤝'];
+const QUICK_EMOJIS = [':)', ':D', ';)', '<3', ':fire:', ':rocket:', ':thumbs_up:', ':sparkles:'];
+const MAX_ATTACHMENTS = 8;
+const MAX_FILE_BYTES = 12 * 1024 * 1024;
+const TEXT_EXTENSIONS = new Set([
+  'txt',
+  'md',
+  'json',
+  'csv',
+  'js',
+  'jsx',
+  'ts',
+  'tsx',
+  'html',
+  'css',
+  'xml',
+  'yml',
+  'yaml',
+  'log',
+  'py',
+  'java',
+  'c',
+  'cpp',
+  'sql',
+  'sh',
+  'env'
+]);
+const ATTACHMENT_OPERATIONS = [
+  { value: 'analyze', label: 'Analyze' },
+  { value: 'summarize', label: 'Summarize' },
+  { value: 'extract', label: 'Extract Key Points' },
+  { value: 'compare', label: 'Compare Files' },
+  { value: 'action_items', label: 'Action Items' }
+];
 
-const InputArea = ({ onSendMessage, isLoading, disabled }) => {
+const InputArea = ({ onSendMessage, isLoading, disabled, isSessionMode = false }) => {
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState([]);
+  const [attachmentOperation, setAttachmentOperation] = useState('analyze');
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [isProcessingFiles, setIsProcessingFiles] = useState(false);
+  const [isDragActive, setIsDragActive] = useState(false);
+  const [attachmentFeedback, setAttachmentFeedback] = useState(null);
   const fileInputRef = useRef(null);
   const textAreaRef = useRef(null);
   const emojiPickerRef = useRef(null);
+  const feedbackTimeoutRef = useRef(null);
 
   const readFileAsDataUrl = (file) =>
     new Promise((resolve, reject) => {
@@ -19,15 +56,122 @@ const InputArea = ({ onSendMessage, isLoading, disabled }) => {
       reader.readAsDataURL(file);
     });
 
+  const showFeedback = (type, message) => {
+    setAttachmentFeedback({ type, message });
+    if (feedbackTimeoutRef.current) {
+      clearTimeout(feedbackTimeoutRef.current);
+    }
+    feedbackTimeoutRef.current = setTimeout(() => setAttachmentFeedback(null), 3500);
+  };
+
+  useEffect(() => () => {
+    if (feedbackTimeoutRef.current) clearTimeout(feedbackTimeoutRef.current);
+  }, []);
+
+  const formatFileSize = (bytes) => {
+    if (!bytes) return '0 KB';
+    const kb = bytes / 1024;
+    if (kb < 1024) return `${Math.round(kb)} KB`;
+    return `${(kb / 1024).toFixed(1)} MB`;
+  };
+
+  const getFileExtension = (name = '') => {
+    const parts = name.toLowerCase().split('.');
+    return parts.length > 1 ? parts.pop() : '';
+  };
+
+  const classifyFile = (file) => {
+    const mime = file.type || '';
+    const extension = getFileExtension(file.name);
+
+    if (mime.startsWith('image/')) return 'image';
+    if (mime === 'application/pdf') return 'pdf';
+    if (mime.startsWith('text/') || TEXT_EXTENSIONS.has(extension)) return 'text';
+    return null;
+  };
+
+  const processFiles = async (files = []) => {
+    if (!files.length) return;
+    if (disabled || isLoading) return;
+
+    setIsProcessingFiles(true);
+    let nextAttachments = [...attachments];
+    let added = 0;
+    const notes = [];
+
+    for (const file of files) {
+      if (nextAttachments.length >= MAX_ATTACHMENTS) {
+        notes.push(`Attachment limit reached (${MAX_ATTACHMENTS}).`);
+        break;
+      }
+
+      const duplicate = nextAttachments.some(
+        (item) =>
+          item.name === file.name &&
+          item.size === file.size &&
+          item.file?.lastModified === file.lastModified
+      );
+      if (duplicate) {
+        notes.push(`${file.name} already attached.`);
+        continue;
+      }
+
+      const category = classifyFile(file);
+      if (!category) {
+        notes.push(`${file.name} unsupported. Use image, PDF, or text/code files.`);
+        continue;
+      }
+
+      if (file.size > MAX_FILE_BYTES) {
+        notes.push(`${file.name} is larger than 12MB.`);
+        continue;
+      }
+
+      let dataUrl = null;
+      if (category === 'image') {
+        try {
+          dataUrl = await readFileAsDataUrl(file);
+        } catch {
+          notes.push(`Failed to read ${file.name}.`);
+          continue;
+        }
+      }
+
+      nextAttachments.push({
+        id: `${file.name}-${file.lastModified}-${Math.random().toString(36).slice(2, 8)}`,
+        name: file.name,
+        type: file.type || 'application/octet-stream',
+        size: file.size,
+        category,
+        file,
+        dataUrl
+      });
+      added += 1;
+    }
+
+    setAttachments(nextAttachments);
+    setIsProcessingFiles(false);
+
+    if (added > 0 && notes.length > 0) {
+      showFeedback('info', `${added} file(s) attached. ${notes[0]}`);
+    } else if (added > 0) {
+      showFeedback('success', `${added} file(s) attached.`);
+    } else if (notes.length > 0) {
+      showFeedback('error', notes[0]);
+    }
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
     if ((input.trim() || attachments.length > 0) && !isLoading && !disabled) {
-      onSendMessage(input, attachments);
+      onSendMessage(input, attachments, {
+        attachmentOperation,
+        mode: isSessionMode ? 'session' : 'local'
+      });
       setInput('');
       setAttachments([]);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
+      setAttachmentFeedback(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -37,26 +181,22 @@ const InputArea = ({ onSendMessage, isLoading, disabled }) => {
       handleSubmit(e);
     }
   };
+
   useEffect(() => {
-  const handleExamplePrompt = (e) => {
-    const text = e.detail.prompt;
-    if (!text) return;
+    const handleExamplePrompt = (e) => {
+      const text = e.detail.prompt;
+      if (!text) return;
 
-    setInput(text);
+      setInput(text);
+      setTimeout(() => {
+        onSendMessage(text);
+        setInput('');
+      }, 120);
+    };
 
-    // Auto send after short delay (natural feel)
-    setTimeout(() => {
-      onSendMessage(text);
-      setInput('');
-    }, 120);
-  };
-
-  window.addEventListener('examplePrompt', handleExamplePrompt);
-
-  return () => {
-    window.removeEventListener('examplePrompt', handleExamplePrompt);
-  };
-}, [onSendMessage]);
+    window.addEventListener('examplePrompt', handleExamplePrompt);
+    return () => window.removeEventListener('examplePrompt', handleExamplePrompt);
+  }, [onSendMessage]);
 
   useEffect(() => {
     const handleOutsideClick = (event) => {
@@ -77,40 +217,29 @@ const InputArea = ({ onSendMessage, isLoading, disabled }) => {
 
   const handleFileChange = async (event) => {
     const files = Array.from(event.target.files || []);
+    await processFiles(files);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handlePaste = async (event) => {
+    const clipboardItems = Array.from(event.clipboardData?.items || []);
+    const files = clipboardItems
+      .filter((item) => item.kind === 'file')
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+
     if (files.length === 0) return;
-
-    const prepared = await Promise.all(
-      files.map(async (file) => {
-        const isImage = file.type.startsWith('image/');
-        const isPdf = file.type === 'application/pdf';
-
-        if (!isImage && !isPdf) return null;
-        if (file.size > 10 * 1024 * 1024) return null;
-
-        let dataUrl = null;
-        if (isImage) {
-          dataUrl = await readFileAsDataUrl(file);
-        }
-
-        return {
-          id: `${file.name}-${file.lastModified}-${Math.random().toString(36).slice(2, 8)}`,
-          name: file.name,
-          type: file.type,
-          size: file.size,
-          file,
-          dataUrl,
-        };
-      })
-    );
-
-    const validFiles = prepared.filter(Boolean);
-    if (validFiles.length === 0) return;
-
-    setAttachments((prev) => [...prev, ...validFiles].slice(0, 5));
+    event.preventDefault();
+    await processFiles(files);
   };
 
   const removeAttachment = (id) => {
     setAttachments((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const clearAttachments = () => {
+    setAttachments([]);
+    setAttachmentFeedback(null);
   };
 
   const addEmoji = (emoji) => {
@@ -122,7 +251,6 @@ const InputArea = ({ onSendMessage, isLoading, disabled }) => {
 
     const start = textarea.selectionStart || 0;
     const end = textarea.selectionEnd || 0;
-
     setInput((prev) => `${prev.slice(0, start)}${emoji}${prev.slice(end)}`);
     setShowEmojiPicker(false);
 
@@ -133,108 +261,174 @@ const InputArea = ({ onSendMessage, isLoading, disabled }) => {
     });
   };
 
+  const handleDragOver = (event) => {
+    event.preventDefault();
+    if (!disabled && !isLoading) setIsDragActive(true);
+  };
+
+  const handleDragLeave = (event) => {
+    event.preventDefault();
+    if (!event.currentTarget.contains(event.relatedTarget)) {
+      setIsDragActive(false);
+    }
+  };
+
+  const handleDrop = async (event) => {
+    event.preventDefault();
+    setIsDragActive(false);
+    const droppedFiles = Array.from(event.dataTransfer?.files || []);
+    await processFiles(droppedFiles);
+  };
+
+  const totalAttachmentBytes = attachments.reduce((sum, file) => sum + (file.size || 0), 0);
+
   return (
-  <div className="sticky bottom-0 z-20 bg-primary-bg/95 backdrop-blur-sm border-t border-white/10 px-3 pt-2 pb-[calc(env(safe-area-inset-bottom)+8px)] animate-soft-rise">
+    <div className="sticky bottom-0 z-20 bg-transparent border-transparent px-2 sm:px-3 pt-1 pb-[calc(env(safe-area-inset-bottom)+10px)] animate-soft-rise">
+      <div className="max-w-[920px] mx-auto">
+        <form
+          onSubmit={handleSubmit}
+          onDragOver={handleDragOver}
+          onDragEnter={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className={`relative rounded-[26px] border backdrop-blur-xl px-2.5 py-2 sm:px-3 sm:py-2.5 shadow-[0_18px_45px_-30px_rgba(0,229,255,0.55)] transition-all duration-200 ${
+            isDragActive
+              ? 'border-electric-cyan/60 bg-card-bg/95'
+              : 'border-white/15 bg-card-bg/85'
+          }`}
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*,application/pdf,.txt,.md,.json,.csv,.js,.jsx,.ts,.tsx,.html,.css,.xml,.yml,.yaml,.log,.py,.java,.c,.cpp,.sql,.sh,.env"
+            multiple
+            onChange={handleFileChange}
+            className="hidden"
+          />
 
-      <div className="max-w-4xl mx-auto">
-        <form onSubmit={handleSubmit} className="relative">
-          <div className="relative">
-            <div className="flex items-center space-x-2 mb-2">
-              <button
-                type="button"
-                onClick={handleAttachmentClick}
-                className="p-2 rounded-lg bg-card-bg border border-gray-800 hover:border-electric-cyan/30 transition-colors hover-lift"
-                title="Attach file"
-              >
-                <Paperclip className="w-5 h-5 text-gray-400" />
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*,application/pdf"
-                multiple
-                onChange={handleFileChange}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => setShowEmojiPicker((prev) => !prev)}
-                className="p-2 rounded-lg bg-card-bg border border-gray-800 hover:border-electric-cyan/30 transition-colors hover-lift"
-                title="Emoji"
-              >
-                <Smile className="w-5 h-5 text-gray-400" />
-              </button>
-            </div>
+          {attachments.length > 0 && (
+            <div className="mb-2 rounded-2xl border border-white/10 bg-secondary-bg/60 p-2">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <p className="text-xs text-gray-300">
+                  {attachments.length}/{MAX_ATTACHMENTS} attached • {formatFileSize(totalAttachmentBytes)}
+                </p>
 
-            {showEmojiPicker && (
-              <div
-                ref={emojiPickerRef}
-                className="mb-2 w-fit rounded-xl border border-electric-cyan/20 bg-card-bg/95 p-2 backdrop-blur-sm"
-              >
-                <div className="grid grid-cols-6 gap-1">
-                  {QUICK_EMOJIS.map((emoji) => (
-                    <button
-                      key={emoji}
-                      type="button"
-                      onClick={() => addEmoji(emoji)}
-                      className="rounded-md px-2 py-1 text-lg hover:bg-white/10 transition-colors"
-                    >
-                      {emoji}
-                    </button>
-                  ))}
+                <div className="flex items-center gap-2">
+                  <label className="text-xs text-gray-400">Task</label>
+                  <select
+                    value={attachmentOperation}
+                    onChange={(e) => setAttachmentOperation(e.target.value)}
+                    className="rounded-md border border-white/15 bg-card-bg/90 px-2 py-1 text-xs text-gray-200 outline-none focus:border-electric-cyan/40"
+                  >
+                    {ATTACHMENT_OPERATIONS.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={clearAttachments}
+                    className="text-xs text-gray-400 hover:text-red-300 transition-colors"
+                  >
+                    Clear all
+                  </button>
                 </div>
               </div>
-            )}
 
-            {attachments.length > 0 && (
-              <div className="mb-2 flex flex-wrap gap-2">
+              <div className="flex gap-2 overflow-x-auto pb-1">
                 {attachments.map((file) => (
                   <div
                     key={file.id}
-                    className="flex items-center gap-2 rounded-lg border border-gray-700 bg-card-bg px-2 py-1 text-xs text-gray-300 max-w-[240px]"
+                    className="min-w-[180px] max-w-[220px] flex items-center gap-2 rounded-xl border border-white/10 bg-card-bg/80 px-2 py-2"
                   >
-                    {file.type.startsWith('image/') ? (
+                    {file.category === 'image' && file.dataUrl ? (
                       <img
                         src={file.dataUrl}
                         alt={file.name}
-                        className="h-8 w-8 rounded object-cover border border-gray-700"
+                        className="h-9 w-9 rounded-lg object-cover border border-white/10"
                       />
                     ) : (
-                      <div className="h-8 w-8 rounded border border-gray-700 bg-primary-bg/80 flex items-center justify-center text-[10px] font-semibold text-electric-cyan">
-                        PDF
+                      <div className="h-9 w-9 rounded-lg border border-white/10 bg-secondary-bg/80 grid place-items-center">
+                        <FileText className="w-4 h-4 text-electric-cyan" />
                       </div>
                     )}
-                    <span className="max-w-[180px] truncate">{file.name}</span>
+
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs text-gray-200 truncate">{file.name}</p>
+                      <p className="text-[11px] text-gray-400 flex items-center gap-1">
+                        {file.category === 'image' ? <ImageIcon className="w-3 h-3" /> : <FileText className="w-3 h-3" />}
+                        {formatFileSize(file.size)}
+                      </p>
+                    </div>
+
                     <button
                       type="button"
                       onClick={() => removeAttachment(file.id)}
-                      className="text-gray-400 hover:text-red-400"
+                      className="h-6 w-6 rounded-full border border-white/15 bg-secondary-bg/80 grid place-items-center text-gray-400 hover:text-red-300 transition-colors"
                       title="Remove file"
                     >
-                      x
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 ))}
               </div>
-            )}
-            
-            <div className="relative flex items-center">
+            </div>
+          )}
+
+          {showEmojiPicker && (
+            <div
+              ref={emojiPickerRef}
+              className="mb-2 w-fit rounded-xl border border-electric-cyan/20 bg-card-bg/95 p-2 backdrop-blur-sm"
+            >
+              <div className="grid grid-cols-4 gap-1.5">
+                {QUICK_EMOJIS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => addEmoji(emoji)}
+                    className="rounded-md px-2 py-1 text-xs text-gray-200 hover:bg-white/10 transition-colors"
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="relative flex items-end gap-2 sm:gap-2.5">
+            <button
+              type="button"
+              onClick={handleAttachmentClick}
+              disabled={disabled || isLoading}
+              className="h-10 w-10 sm:h-11 sm:w-11 rounded-full bg-secondary-bg/90 border border-white/15 hover:border-electric-cyan/40 transition-colors grid place-items-center flex-shrink-0 disabled:opacity-50"
+              title="Attach file"
+            >
+              {isProcessingFiles ? (
+                <Loader2 className="w-4 h-4 sm:w-5 sm:h-5 text-gray-300 animate-spin" />
+              ) : (
+                <Paperclip className="w-4 h-4 sm:w-5 sm:h-5 text-gray-300" />
+              )}
+            </button>
+
+            <div className="relative flex-1">
               <textarea
                 ref={textAreaRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                onKeyPress={handleKeyPress}
+                onPaste={handlePaste}
+                onKeyDown={handleKeyPress}
                 placeholder="Message LexaChat..."
-                className="w-full bg-card-bg border border-gray-700 rounded-xl md:rounded-2xl py-3 md:py-4 px-4 md:px-6 pr-16 md:pr-20 text-gray-200 placeholder-gray-500 focus:outline-none focus:border-electric-cyan/50 focus:ring-1 focus:ring-electric-cyan/20 resize-none transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed text-sm md:text-base"
+                className="w-full border border-white/15 text-gray-100 placeholder-gray-400 focus:outline-none focus:border-electric-cyan/60 focus:ring-2 focus:ring-electric-cyan/20 resize-none transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed text-sm md:text-base bg-secondary-bg/90 rounded-[22px] py-2.5 sm:py-3 px-4 pr-14 sm:pr-16 min-h-[44px] max-h-[104px]"
                 rows="1"
                 disabled={isLoading || disabled}
-                style={{ minHeight: '48px', maxHeight: '120px' }}
+                style={{ minHeight: '44px', maxHeight: '104px' }}
               />
-              
+
               <button
                 type="submit"
                 disabled={isLoading || (!input.trim() && attachments.length === 0) || disabled}
-                className="absolute right-2 md:right-3 p-2 md:p-3 bg-gradient-to-r from-electric-cyan to-neon-purple rounded-lg md:rounded-xl hover:from-electric-cyan/90 hover:to-neon-purple/90 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-300 active:scale-95 shadow-lg"
+                className="absolute right-1.5 sm:right-2 bottom-1.5 sm:bottom-2 rounded-full p-2 sm:p-2.5 bg-gradient-to-r from-electric-cyan to-neon-purple hover:from-electric-cyan/90 hover:to-neon-purple/90 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-300 active:scale-95 shadow-lg"
                 title="Send message"
               >
                 {isLoading ? (
@@ -244,15 +438,37 @@ const InputArea = ({ onSendMessage, isLoading, disabled }) => {
                 )}
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShowEmojiPicker((prev) => !prev)}
+              className="h-10 w-10 sm:h-11 sm:w-11 rounded-full bg-secondary-bg/90 border border-white/15 hover:border-electric-cyan/40 transition-colors grid place-items-center flex-shrink-0"
+              title="Emoji"
+            >
+              <Smile className="w-4 h-4 sm:w-5 sm:h-5 text-gray-300" />
+            </button>
           </div>
-          
-          <div className="mt-2 flex justify-between text-xs text-gray-500">
-            <div className="flex space-x-3">
-              <span className="hidden sm:inline">Press Enter to send</span>
-              <span>Shift+Enter for new line</span>
+
+          <div className="mt-2 flex items-center justify-between gap-2 text-[11px] sm:text-xs text-gray-500 px-1">
+            <span className="truncate">
+              {isDragActive ? 'Drop files to attach' : 'Enter to send • Shift+Enter for new line • Paste files to attach'}
+            </span>
+            <span className="whitespace-nowrap">{isSessionMode ? 'Cloud sync on' : 'Local mode'}</span>
+          </div>
+
+          {attachmentFeedback && (
+            <div
+              className={`mt-2 rounded-lg px-2 py-1.5 text-xs ${
+                attachmentFeedback.type === 'error'
+                  ? 'bg-red-500/10 text-red-300 border border-red-500/20'
+                  : attachmentFeedback.type === 'success'
+                  ? 'bg-green-500/10 text-green-300 border border-green-500/20'
+                  : 'bg-electric-cyan/10 text-electric-cyan border border-electric-cyan/25'
+              }`}
+            >
+              {attachmentFeedback.message}
             </div>
-            <span className="text-xs">Chats saved locally</span>
-          </div>
+          )}
         </form>
       </div>
     </div>

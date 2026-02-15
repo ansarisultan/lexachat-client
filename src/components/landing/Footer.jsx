@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { 
   Bot, 
   Github, 
@@ -66,7 +66,7 @@ const Footer = () => {
               </div>
               <span className="text-2xl font-bold bg-gradient-to-r from-electric-cyan to-neon-purple 
                              bg-clip-text text-transparent">
-                LexaChat
+                FuncLexa
               </span>
             </div>
             <p className="text-gray-400 mb-4 text-sm leading-relaxed">

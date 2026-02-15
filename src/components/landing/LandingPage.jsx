@@ -212,9 +212,7 @@ const LandingPage = () => {
         <SectionReveal delay={220}>
           <Footer />
         </SectionReveal>
-        <div className="text-center pb-10 px-4">
-          <p className="text-sm text-gray-400">A part of FuncLexa project</p>
-        </div>
+      
       </div>
 
       <SupportPopup open={showSupportPopup} onClose={() => setShowSupportPopup(false)} />

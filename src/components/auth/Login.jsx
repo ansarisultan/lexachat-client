@@ -191,9 +191,9 @@ const Login = () => {
                   />
                   <span className="text-sm text-gray-400 group-hover:text-gray-300 transition-colors">Remember me</span>
                 </label>
-                <button type="button" className="text-sm text-electric-cyan hover:text-neon-purple transition-colors text-left">
+                <Link to="/forgot-password" className="text-sm text-electric-cyan hover:text-neon-purple transition-colors text-left">
                   Forgot password?
-                </button>
+                </Link>
               </div>
 
               <button type="submit" disabled={isLoading} className="w-full relative group/btn overflow-hidden">
