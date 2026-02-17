@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import apiService from '../../services/apiService';
 import {
   Mail,
   Lock,
@@ -10,11 +11,13 @@ import {
   Sparkles,
   Bot,
   AlertCircle,
-  ArrowRight
+  ArrowRight,
+  CheckCircle
 } from 'lucide-react';
 
 const Login = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login } = useAuth();
 
   const [formData, setFormData] = useState({
@@ -25,6 +28,14 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [infoMessage, setInfoMessage] = useState('');
+  const [verifyUrl, setVerifyUrl] = useState('');
+  const [otpLoading, setOtpLoading] = useState(false);
+  const [otpVerifyLoading, setOtpVerifyLoading] = useState(false);
+  const [otpMessage, setOtpMessage] = useState('');
+  const [otpError, setOtpError] = useState('');
+  const [otpValue, setOtpValue] = useState('');
+  const [otpDebugValue, setOtpDebugValue] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
   const [glowPosition, setGlowPosition] = useState({ x: 0, y: 0 });
 
@@ -38,6 +49,16 @@ const Login = () => {
       })),
     []
   );
+
+  useEffect(() => {
+    const verificationMessage = location.state?.verificationMessage;
+    const stateVerifyUrl = location.state?.verifyUrl;
+    if (verificationMessage) {
+      setInfoMessage(verificationMessage);
+      setVerifyUrl(stateVerifyUrl || '');
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+  }, [location.pathname, location.state, navigate]);
 
   const handleMouseMove = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -53,6 +74,18 @@ const Login = () => {
       [e.target.name]: e.target.value
     });
     if (error) setError('');
+    if (otpError) setOtpError('');
+  };
+
+  const getApiError = (apiError, fallback) => {
+    const data = apiError?.response?.data;
+    if (typeof data?.message === 'string' && data.message.trim()) {
+      return data.message;
+    }
+    if (Array.isArray(data?.errors) && data.errors.length > 0) {
+      return data.errors[0]?.msg || fallback;
+    }
+    return fallback;
   };
 
   const handleSubmit = async (e) => {
@@ -74,12 +107,71 @@ const Login = () => {
     }
   };
 
+  const handleSendVerificationOtp = async () => {
+    const email = (formData.email || '').trim();
+    if (!email) {
+      setOtpError('Enter your email first to send OTP.');
+      return;
+    }
+
+    setOtpLoading(true);
+    setOtpError('');
+    setOtpMessage('');
+    setOtpDebugValue('');
+
+    try {
+      const response = await apiService.post('/auth/send-login-verification-otp', { email });
+      setOtpMessage(
+        response.data?.message ||
+          'If your account exists and is not verified, an OTP has been sent to your email.'
+      );
+      setOtpDebugValue(response.data?.data?.otp || '');
+    } catch (apiError) {
+      setOtpError(getApiError(apiError, 'Failed to send OTP.'));
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    const email = (formData.email || '').trim();
+    const otp = otpValue.trim();
+
+    if (!email) {
+      setOtpError('Enter your email first.');
+      return;
+    }
+    if (otp.length !== 6) {
+      setOtpError('Enter the 6-digit OTP.');
+      return;
+    }
+
+    setOtpVerifyLoading(true);
+    setOtpError('');
+    setOtpMessage('');
+
+    try {
+      const response = await apiService.post('/auth/verify-login-verification-otp', {
+        email,
+        otp
+      });
+      setOtpMessage(response.data?.message || 'Email verified. You can now log in.');
+      setError('');
+    } catch (apiError) {
+      setOtpError(getApiError(apiError, 'Failed to verify OTP.'));
+    } finally {
+      setOtpVerifyLoading(false);
+    }
+  };
+
   const fillDemoCredentials = () => {
     setFormData({
       email: 'demo@lexachat.com',
       password: 'Demo123'
     });
   };
+
+  const shouldShowVerificationOtp = /verify your email/i.test(error);
 
   return (
     <div className="min-h-screen bg-primary-bg flex items-center justify-center p-3 sm:p-4 relative overflow-hidden">
@@ -141,6 +233,20 @@ const Login = () => {
               </div>
             )}
 
+            {infoMessage && (
+              <div className="mb-6 p-4 rounded-xl bg-neon-green/10 border border-neon-green/30 flex items-start gap-3 animate-fade-in">
+                <CheckCircle className="w-5 h-5 text-neon-green flex-shrink-0 mt-0.5" />
+                <div className="text-sm text-neon-green">
+                  <p>{infoMessage}</p>
+                  {verifyUrl && (
+                    <a href={verifyUrl} className="underline text-electric-cyan break-all">
+                      {verifyUrl}
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
+
             <form onSubmit={handleSubmit} className="space-y-5 sm:space-y-6">
               <div className="space-y-2">
                 <label className="block text-sm font-medium text-gray-300">Email Address</label>
@@ -195,6 +301,46 @@ const Login = () => {
                   Forgot password?
                 </Link>
               </div>
+
+              {shouldShowVerificationOtp && (
+                <div className="rounded-xl border border-gray-800 bg-card-bg/40 p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-xs text-gray-400">Didn&apos;t verify your email yet?</p>
+                    <button
+                      type="button"
+                      onClick={handleSendVerificationOtp}
+                      disabled={otpLoading}
+                      className="text-xs text-electric-cyan hover:text-neon-purple transition-colors disabled:opacity-60"
+                    >
+                      {otpLoading ? 'Sending...' : 'Send OTP'}
+                    </button>
+                  </div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={otpValue}
+                      onChange={(e) => setOtpValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="Enter OTP"
+                      className="flex-1 bg-card-bg/50 border border-gray-800 rounded-xl px-3 py-2 text-gray-200 placeholder-gray-500 focus:outline-none focus:border-electric-cyan/50"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleVerifyOtp}
+                      disabled={otpVerifyLoading}
+                      className="text-xs px-3 py-2 rounded-lg border border-electric-cyan/40 text-electric-cyan hover:text-neon-purple hover:border-neon-purple/50 transition-colors disabled:opacity-60"
+                    >
+                      {otpVerifyLoading ? 'Verifying...' : 'Verify OTP'}
+                    </button>
+                  </div>
+                  {otpError && <p className="mt-2 text-xs text-red-400">{otpError}</p>}
+                  {otpMessage && <p className="mt-2 text-xs text-neon-green">{otpMessage}</p>}
+                  {otpDebugValue && (
+                    <p className="mt-1 text-xs text-electric-cyan">
+                      Dev OTP: <span className="font-mono">{otpDebugValue}</span>
+                    </p>
+                  )}
+                </div>
+              )}
 
               <button type="submit" disabled={isLoading} className="w-full relative group/btn overflow-hidden">
                 <div className="absolute inset-0 bg-gradient-to-r from-electric-cyan to-neon-purple rounded-xl opacity-100 group-hover/btn:opacity-90 transition-opacity" />

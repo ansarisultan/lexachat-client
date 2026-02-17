@@ -13,7 +13,10 @@ import {
   User,
   ShieldCheck,
   Activity,
-  Zap
+  Zap,
+  Pencil,
+  Check,
+  Settings
 } from 'lucide-react';
 import { format, formatDistanceToNow } from 'date-fns';
 import chatStorage from '../../services/chatStorageFactory';
@@ -21,16 +24,21 @@ import chatStorage from '../../services/chatStorageFactory';
 const ChatSidebar = ({
   mode = 'local',
   userName = 'User',
+  userAvatar = '',
   sessionsData = [],
   onDeleteSession,
   onLocalSessionsChanged,
   currentSessionId,
   onSelectSession,
-  onNewChat
+  onNewChat,
+  onRenameSession,
+  onOpenSettings
 }) => {
   const [search, setSearch] = useState('');
   const [storageUsage, setStorageUsage] = useState({ kilobytes: 0 });
   const [nowTick, setNowTick] = useState(Date.now());
+  const [renameSessionId, setRenameSessionId] = useState(null);
+  const [renameValue, setRenameValue] = useState('');
 
   const isSessionMode = mode === 'session';
 
@@ -80,6 +88,21 @@ const ChatSidebar = ({
         handleNewChat();
       }
     }
+  };
+
+  const startRename = (session, event) => {
+    event.stopPropagation();
+    setRenameSessionId(session.id);
+    setRenameValue(session.name || '');
+  };
+
+  const submitRename = async (sessionId, event) => {
+    event?.stopPropagation?.();
+    const next = renameValue.trim();
+    if (!next) return;
+    await onRenameSession?.(sessionId, next);
+    setRenameSessionId(null);
+    setRenameValue('');
   };
 
   const handleExport = () => {
@@ -193,31 +216,43 @@ const ChatSidebar = ({
         </div>
 
         {isSessionMode && (
-          <div className="mt-4 welcome-frame">
-            <div className="rounded-2xl border border-electric-cyan/25 bg-[#0d1a33]/80 p-3">
-              <div className="flex items-center gap-3 mb-3">
-                <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-electric-cyan/20 to-sky-400/20 border border-electric-cyan/30 flex items-center justify-center text-sm font-semibold text-white">
-                  {userInitial}
+          <div className="mt-3 welcome-frame">
+            <div className="rounded-xl border border-electric-cyan/20 bg-[#0d1a33]/80 p-2.5">
+              <div className="flex items-center gap-2.5 mb-2.5">
+                <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-electric-cyan/20 to-sky-400/20 border border-electric-cyan/30 flex items-center justify-center text-xs font-semibold text-white overflow-hidden">
+                  {userAvatar ? (
+                    <img src={userAvatar} alt="Profile" className="w-full h-full object-cover" />
+                  ) : (
+                    userInitial
+                  )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11px] text-electric-cyan uppercase tracking-[0.14em]">Session Vault</p>
-                  <p className="text-sm text-white truncate font-semibold leading-tight">{userName}</p>
-                  <p className="text-[11px] text-gray-400 mt-0.5">Secure cloud workspace</p>
+                  <p className="text-[10px] text-electric-cyan uppercase tracking-[0.12em]">Session Vault</p>
+                  <p className="text-xs text-white truncate font-semibold leading-tight">{userName}</p>
+                  <p className="text-[10px] text-gray-400 mt-0.5">Secure cloud workspace</p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenSettings?.()}
+                  className="h-7 w-7 rounded-md border border-electric-cyan/25 bg-card-bg/60 hover:bg-electric-cyan/10 text-gray-300 hover:text-electric-cyan grid place-items-center transition-colors"
+                  title="Open settings"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-center mb-3">
-                <div className="rounded-lg bg-card-bg/60 border border-electric-cyan/20 py-2">
+              <div className="grid grid-cols-3 gap-1.5 text-center mb-2.5">
+                <div className="rounded-lg bg-card-bg/60 border border-electric-cyan/20 py-1.5">
                   <p className="text-[10px] uppercase tracking-wide text-gray-400">Chats</p>
-                  <p className="text-sm font-semibold text-white">{normalizedSessions.length}</p>
+                  <p className="text-xs font-semibold text-white">{normalizedSessions.length}</p>
                 </div>
-                <div className="rounded-lg bg-card-bg/60 border border-electric-cyan/20 py-2">
+                <div className="rounded-lg bg-card-bg/60 border border-electric-cyan/20 py-1.5">
                   <p className="text-[10px] uppercase tracking-wide text-gray-400">Msgs</p>
-                  <p className="text-sm font-semibold text-white">{totalMessages}</p>
+                  <p className="text-xs font-semibold text-white">{totalMessages}</p>
                 </div>
-                <div className="rounded-lg bg-card-bg/60 border border-electric-cyan/20 py-2">
+                <div className="rounded-lg bg-card-bg/60 border border-electric-cyan/20 py-1.5">
                   <p className="text-[10px] uppercase tracking-wide text-gray-400">Power</p>
-                  <p className="text-sm font-semibold text-white">{activityScore}%</p>
+                  <p className="text-xs font-semibold text-white">{activityScore}%</p>
                 </div>
               </div>
 
@@ -228,7 +263,7 @@ const ChatSidebar = ({
                 />
               </div>
 
-              <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-gray-300">
+              <div className="mt-2.5 flex items-center justify-between gap-2 text-[10px] text-gray-300">
                 <div className="flex items-center gap-1">
                   <ShieldCheck className="w-3.5 h-3.5 text-neon-green" />
                   <span>Encrypted sync {relativeSync}</span>
@@ -252,7 +287,7 @@ const ChatSidebar = ({
         )}
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto scroll-smooth overscroll-contain px-2">
+      <div className="flex-1 min-h-0 overflow-y-auto scroll-smooth overscroll-contain px-2 pt-3 pb-2">
         {filteredSessions.length === 0 ? (
           <div className="text-center py-8 text-gray-500">
             <div className="w-16 h-16 mx-auto mb-3 rounded-full bg-gradient-to-br from-electric-cyan/10 to-neon-purple/10 flex items-center justify-center">
@@ -282,7 +317,24 @@ const ChatSidebar = ({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center">
                     <MessageSquare className={`w-4 h-4 mr-2 ${currentSessionId === session.id ? 'text-electric-cyan' : 'text-gray-500'}`} />
-                    <h3 className="font-medium text-white truncate text-sm">{session.name}</h3>
+                    {renameSessionId === session.id ? (
+                      <input
+                        value={renameValue}
+                        onChange={(event) => setRenameValue(event.target.value)}
+                        onClick={(event) => event.stopPropagation()}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') void submitRename(session.id, event);
+                          if (event.key === 'Escape') {
+                            setRenameSessionId(null);
+                            setRenameValue('');
+                          }
+                        }}
+                        autoFocus
+                        className="font-medium text-white text-sm bg-card-bg/80 border border-electric-cyan/35 rounded px-2 py-0.5 outline-none w-full"
+                      />
+                    ) : (
+                      <h3 className="font-medium text-white truncate text-sm">{session.name}</h3>
+                    )}
                   </div>
                   <p className="text-xs text-gray-400 truncate mt-1">{session.lastMessage || 'No messages yet'}</p>
                   <div className="flex items-center mt-2 text-xs text-gray-500">
@@ -295,6 +347,23 @@ const ChatSidebar = ({
                 <div className="flex items-center space-x-1">
                   {currentSessionId === session.id && (
                     <ChevronRight className="w-4 h-4 text-electric-cyan animate-pulse" />
+                  )}
+                  {renameSessionId === session.id ? (
+                    <button
+                      onClick={(event) => void submitRename(session.id, event)}
+                      className="p-1 hover:bg-gray-700 rounded opacity-100 transition-opacity"
+                      title="Save title"
+                    >
+                      <Check className="w-4 h-4 text-neon-green transition-colors" />
+                    </button>
+                  ) : (
+                    <button
+                      onClick={(event) => startRename(session, event)}
+                      className="p-1 hover:bg-gray-700 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+                      title="Rename chat"
+                    >
+                      <Pencil className="w-4 h-4 text-gray-500 hover:text-electric-cyan transition-colors" />
+                    </button>
                   )}
                   <button
                     onClick={(event) => void handleDeleteSession(session.id, event)}

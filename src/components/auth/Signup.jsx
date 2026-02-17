@@ -1,6 +1,7 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import apiService from '../../services/apiService';
 import {
   Mail,
   Lock,
@@ -30,7 +31,16 @@ const Signup = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [otpLoading, setOtpLoading] = useState(false);
+  const [otpVerifyLoading, setOtpVerifyLoading] = useState(false);
   const [error, setError] = useState('');
+  const [otpError, setOtpError] = useState('');
+  const [otpMessage, setOtpMessage] = useState('');
+  const [otpValue, setOtpValue] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpVerified, setOtpVerified] = useState(false);
+  const [otpDebugValue, setOtpDebugValue] = useState('');
+  const [otpForEmail, setOtpForEmail] = useState('');
   const [passwordStrength, setPasswordStrength] = useState(0);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [glowPosition, setGlowPosition] = useState({ x: 0, y: 0 });
@@ -68,11 +78,96 @@ const Signup = () => {
   };
 
   const handleChange = (e) => {
+    const { name, value } = e.target;
     setFormData({
       ...formData,
-      [e.target.name]: e.target.value
+      [name]: value
     });
     if (error) setError('');
+
+    if (name === 'email' && value.trim().toLowerCase() !== otpForEmail) {
+      setOtpSent(false);
+      setOtpVerified(false);
+      setOtpValue('');
+      setOtpError('');
+      setOtpMessage('');
+      setOtpDebugValue('');
+    }
+  };
+
+  const getApiError = (apiError, fallback) => {
+    const data = apiError?.response?.data;
+    if (typeof data?.message === 'string' && data.message.trim()) {
+      return data.message;
+    }
+    if (Array.isArray(data?.errors) && data.errors.length > 0) {
+      return data.errors[0]?.msg || fallback;
+    }
+    return fallback;
+  };
+
+  const handleSendOtp = async () => {
+    const email = formData.email.trim().toLowerCase();
+    if (!email) {
+      setOtpError('Please enter your email first.');
+      return;
+    }
+
+    setOtpLoading(true);
+    setOtpError('');
+    setOtpMessage('');
+    setOtpDebugValue('');
+    setOtpVerified(false);
+
+    try {
+      const response = await apiService.post('/auth/send-signup-otp', {
+        email,
+        name: formData.name
+      });
+      setOtpSent(true);
+      setOtpForEmail(email);
+      setOtpMessage(response.data?.message || 'OTP sent to your email.');
+      setOtpDebugValue(response.data?.data?.otp || '');
+    } catch (apiError) {
+      setOtpError(getApiError(apiError, 'Failed to send OTP.'));
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    const email = formData.email.trim().toLowerCase();
+    const otp = otpValue.trim();
+
+    if (!email) {
+      setOtpError('Please enter your email first.');
+      return;
+    }
+    if (otp.length !== 6) {
+      setOtpError('Please enter the 6-digit OTP.');
+      return;
+    }
+
+    setOtpVerifyLoading(true);
+    setOtpError('');
+    setOtpMessage('');
+
+    try {
+      const response = await apiService.post('/auth/verify-signup-otp', {
+        email,
+        otp
+      });
+      setOtpVerified(true);
+      setOtpForEmail(email);
+      setOtpMessage(
+        response.data?.message || 'Email verified with OTP. You can now create your account.'
+      );
+    } catch (apiError) {
+      setOtpVerified(false);
+      setOtpError(getApiError(apiError, 'Failed to verify OTP.'));
+    } finally {
+      setOtpVerifyLoading(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -93,6 +188,11 @@ const Signup = () => {
       return;
     }
 
+    if (!otpVerified || formData.email.trim().toLowerCase() !== otpForEmail) {
+      setError('Please verify your email with OTP before creating an account.');
+      return;
+    }
+
     setIsLoading(true);
     setError('');
 
@@ -104,7 +204,13 @@ const Signup = () => {
       });
 
       if (result.success) {
-        navigate('/chat?mode=session');
+        const message = result.message || 'Signup successful. Please verify your email before logging in.';
+        navigate('/login', {
+          state: {
+            verificationMessage: message,
+            verifyUrl: result.verifyUrl || ''
+          }
+        });
       } else {
         setError(result.error || 'Signup failed. Please try again.');
       }
@@ -215,6 +321,47 @@ const Signup = () => {
                     placeholder="you@example.com"
                     className="w-full bg-card-bg/50 border border-gray-800 rounded-xl pl-12 pr-4 py-3.5 sm:py-4 text-gray-200 placeholder-gray-500 focus:outline-none focus:border-electric-cyan/50 focus:ring-2 focus:ring-electric-cyan/20 transition-all duration-300"
                   />
+                </div>
+                <div className="rounded-xl border border-gray-800 bg-card-bg/40 p-3 space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-xs text-gray-400">Verify this email before signup</p>
+                    <button
+                      type="button"
+                      onClick={handleSendOtp}
+                      disabled={otpLoading}
+                      className="text-xs text-electric-cyan hover:text-neon-purple transition-colors disabled:opacity-60"
+                    >
+                      {otpLoading ? 'Sending...' : otpSent ? 'Resend OTP' : 'Send OTP'}
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={otpValue}
+                      onChange={(e) => setOtpValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="Enter 6-digit OTP"
+                      className="flex-1 bg-card-bg/50 border border-gray-800 rounded-xl px-4 py-2.5 text-gray-200 placeholder-gray-500 focus:outline-none focus:border-electric-cyan/50 focus:ring-2 focus:ring-electric-cyan/20 transition-all duration-300"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleVerifyOtp}
+                      disabled={otpVerifyLoading || !otpSent}
+                      className="px-3 py-2.5 rounded-xl border border-electric-cyan/40 text-electric-cyan hover:text-neon-purple hover:border-neon-purple/50 transition-colors disabled:opacity-60"
+                    >
+                      {otpVerifyLoading ? 'Verifying...' : 'Verify'}
+                    </button>
+                  </div>
+                  {otpError && <p className="text-xs text-red-400">{otpError}</p>}
+                  {otpMessage && (
+                    <p className={`text-xs ${otpVerified ? 'text-neon-green' : 'text-electric-cyan'}`}>
+                      {otpMessage}
+                    </p>
+                  )}
+                  {otpDebugValue && (
+                    <p className="text-xs text-electric-cyan">
+                      Dev OTP: <span className="font-mono">{otpDebugValue}</span>
+                    </p>
+                  )}
                 </div>
               </div>
 

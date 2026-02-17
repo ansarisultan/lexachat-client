@@ -22,7 +22,8 @@ const getApiBaseUrl = () => {
     return "http://localhost:5000/api";
   }
 
-  return "/api";
+  // Production fallback to hosted backend when no frontend env var is provided.
+  return "https://lexachat-server.onrender.com/api";
 };
 
 const baseURL = getApiBaseUrl();

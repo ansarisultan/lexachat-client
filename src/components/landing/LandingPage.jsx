@@ -86,7 +86,7 @@ const SectionReveal = ({ children, delay = 0, sectionId }) => {
 const LandingPage = () => {
   const [showSupportPopup, setShowSupportPopup] = useState(false);
   const isMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches;
-  const particleCount = isMobile ? 18 : 42;
+  const particleCount = isMobile ? 8 : 18;
 
   const particles = useMemo(
     () =>
@@ -98,66 +98,6 @@ const LandingPage = () => {
       })),
     [particleCount]
   );
-
-  // SEO Optimization - Add meta tags dynamically
-  useEffect(() => {
-    document.title = "LexaChat - Futuristic AI Chatbot | Powered by Advanced AI";
-    
-    // Meta description
-    let metaDescription = document.querySelector('meta[name="description"]');
-    if (!metaDescription) {
-      metaDescription = document.createElement('meta');
-      metaDescription.name = 'description';
-      document.head.appendChild(metaDescription);
-    }
-    metaDescription.content = "Experience the future of conversation with LexaChat - an advanced AI chatbot with local and cloud modes. Fast, secure, and intelligent responses.";
-
-    // Meta keywords
-    let metaKeywords = document.querySelector('meta[name="keywords"]');
-    if (!metaKeywords) {
-      metaKeywords = document.createElement('meta');
-      metaKeywords.name = 'keywords';
-      document.head.appendChild(metaKeywords);
-    }
-    metaKeywords.content = "AI chatbot, artificial intelligence, machine learning, natural language processing, conversational AI, future tech, digital assistant";
-
-    // Open Graph tags for social sharing
-    const ogTags = [
-      { property: 'og:title', content: 'LexaChat - Futuristic AI Chatbot' },
-      { property: 'og:description', content: 'Experience the next generation of AI conversations with LexaChat' },
-      { property: 'og:type', content: 'website' },
-      { property: 'og:image', content: '/og-image.png' }
-    ];
-
-    ogTags.forEach(tag => {
-      let meta = document.querySelector(`meta[property="${tag.property}"]`);
-      if (!meta) {
-        meta = document.createElement('meta');
-        meta.setAttribute('property', tag.property);
-        document.head.appendChild(meta);
-      }
-      meta.content = tag.content;
-    });
-
-    // Twitter card
-    let twitterCard = document.querySelector('meta[name="twitter:card"]');
-    if (!twitterCard) {
-      twitterCard = document.createElement('meta');
-      twitterCard.name = 'twitter:card';
-      document.head.appendChild(twitterCard);
-    }
-    twitterCard.content = 'summary_large_image';
-
-    // Canonical URL
-    let canonical = document.querySelector('link[rel="canonical"]');
-    if (!canonical) {
-      canonical = document.createElement('link');
-      canonical.rel = 'canonical';
-      document.head.appendChild(canonical);
-    }
-    canonical.href = window.location.origin;
-
-  }, []);
 
   return (
     <div className="min-h-screen bg-primary-bg overflow-x-hidden">

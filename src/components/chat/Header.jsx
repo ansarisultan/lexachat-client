@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ThemeToggle from '../common/ThemeToggle';
 import {
   Bot,
@@ -17,18 +17,32 @@ const Header = ({
   messageCount,
   setSidebarOpen,
   mode = 'local',
-  userName = 'User',
   webSearchEnabled = true,
   onToggleWebSearch
 }) => {
   const [isHovering, setIsHovering] = useState(false);
+  const headerRef = useRef(null);
   const isSessionMode = mode === 'session';
   const headerShellClass = isSessionMode
     ? 'border-electric-cyan/20 bg-gradient-to-r from-primary-bg/88 via-secondary-bg/88 to-primary-bg/88 shadow-[0_12px_45px_-30px_rgba(0,229,255,0.55)]'
     : 'border-gray-800/50 bg-primary-bg/90';
 
+  useEffect(() => {
+    const applyHeaderOffset = () => {
+      const height = headerRef.current?.offsetHeight || 88;
+      document.documentElement.style.setProperty('--chat-header-offset', `${height + 40}px`);
+    };
+
+    applyHeaderOffset();
+    window.addEventListener('resize', applyHeaderOffset);
+    return () => window.removeEventListener('resize', applyHeaderOffset);
+  }, []);
+
   return (
-    <div className={`sticky top-0 z-30 py-3 px-4 md:px-6 border-b backdrop-blur-xl animate-soft-drop ${headerShellClass}`}>
+    <div
+      ref={headerRef}
+      className={`sticky top-0 z-30 py-3 px-4 md:px-6 border-b backdrop-blur-xl animate-soft-drop ${headerShellClass}`}
+    >
       <div className="max-w-[2000px] mx-auto flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 md:gap-4 flex-1 min-w-0">
           <button
@@ -122,4 +136,3 @@ const Header = ({
 };
 
 export default Header;
-

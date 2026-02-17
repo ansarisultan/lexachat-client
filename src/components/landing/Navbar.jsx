@@ -90,6 +90,12 @@ const Navbar = ({ onOpenSupport }) => {
     navigate('/chat?openSettings=1');
   };
 
+  const handleOpenLexaChat = () => {
+    setShowUserMenu(false);
+    setIsOpen(false);
+    navigate('/chat?mode=session');
+  };
+
   return (
     <nav className={`fixed top-0 left-0 right-0 z-50 transition-all duration-500
                     ${isScrolled 
@@ -169,6 +175,12 @@ const Navbar = ({ onOpenSupport }) => {
           <div className="hidden lg:flex items-center gap-3">
             {isAuthenticated ? (
               <div className="relative">
+                <button
+                  onClick={handleOpenLexaChat}
+                  className="mr-2 px-4 py-2 rounded-xl border border-electric-cyan/35 bg-electric-cyan/10 text-electric-cyan text-sm font-medium hover:bg-electric-cyan/20 transition-colors"
+                >
+                  Open LexaChat
+                </button>
                 <button
                   onClick={() => setShowUserMenu(!showUserMenu)}
                   className="flex items-center gap-3 px-4 py-2 rounded-xl bg-card-bg/50 
@@ -326,6 +338,14 @@ const Navbar = ({ onOpenSupport }) => {
                     <p className="text-sm font-medium text-white">{user?.name}</p>
                     <p className="text-xs text-gray-400">{user?.email}</p>
                   </div>
+
+                  <button
+                    onClick={handleOpenLexaChat}
+                    className="w-full px-4 py-3 rounded-xl text-left text-gray-300 hover:text-white hover:bg-gradient-to-r hover:from-electric-cyan/10 hover:to-neon-purple/10 transition-all duration-300 flex items-center gap-3"
+                  >
+                    <Sparkles className="w-5 h-5 text-electric-cyan" />
+                    <span className="text-sm">Open LexaChat</span>
+                  </button>
                   
                   <button
                     onClick={handleMyChats}

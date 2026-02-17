@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { 
   Lock, 
   Cloud, 
@@ -17,6 +18,7 @@ import {
 
 const ChatModes = () => {
   const navigate = useNavigate();
+  const { isAuthenticated } = useAuth();
   const [selectedMode, setSelectedMode] = useState(null);
 
   const modes = [
@@ -63,7 +65,7 @@ const ChatModes = () => {
     if (modeId === 'local') {
       navigate('/chat?mode=local');
     } else {
-      navigate('/login');
+      navigate(isAuthenticated ? '/chat?mode=session' : '/login');
     }
   };
 

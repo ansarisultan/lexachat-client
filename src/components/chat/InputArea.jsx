@@ -1,7 +1,7 @@
 ﻿import { Send, Smile, Paperclip, X, Image as ImageIcon, FileText, Loader2 } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 
-const QUICK_EMOJIS = [':)', ':D', ';)', '<3', ':fire:', ':rocket:', ':thumbs_up:', ':sparkles:'];
+const QUICK_EMOJIS = ['😀', '😎', '👍', '🔥', '🚀', '✨', '❤️', '🎯'];
 const MAX_ATTACHMENTS = 8;
 const MAX_FILE_BYTES = 12 * 1024 * 1024;
 const TEXT_EXTENSIONS = new Set([
@@ -35,7 +35,14 @@ const ATTACHMENT_OPERATIONS = [
   { value: 'action_items', label: 'Action Items' }
 ];
 
-const InputArea = ({ onSendMessage, isLoading, disabled, isSessionMode = false }) => {
+const InputArea = ({
+  onSendMessage,
+  isLoading,
+  disabled,
+  isSessionMode = false,
+  activeEditMessageIndex = null,
+  onCancelEditPrompt
+}) => {
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState([]);
   const [attachmentOperation, setAttachmentOperation] = useState('analyze');
@@ -43,6 +50,7 @@ const InputArea = ({ onSendMessage, isLoading, disabled, isSessionMode = false }
   const [isProcessingFiles, setIsProcessingFiles] = useState(false);
   const [isDragActive, setIsDragActive] = useState(false);
   const [attachmentFeedback, setAttachmentFeedback] = useState(null);
+  const [editContext, setEditContext] = useState(null);
   const fileInputRef = useRef(null);
   const textAreaRef = useRef(null);
   const emojiPickerRef = useRef(null);
@@ -166,11 +174,13 @@ const InputArea = ({ onSendMessage, isLoading, disabled, isSessionMode = false }
     if ((input.trim() || attachments.length > 0) && !isLoading && !disabled) {
       onSendMessage(input, attachments, {
         attachmentOperation,
-        mode: isSessionMode ? 'session' : 'local'
+        mode: isSessionMode ? 'session' : 'local',
+        editTargetIndex: editContext
       });
       setInput('');
       setAttachments([]);
       setAttachmentFeedback(null);
+      setEditContext(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
@@ -197,6 +207,31 @@ const InputArea = ({ onSendMessage, isLoading, disabled, isSessionMode = false }
     window.addEventListener('examplePrompt', handleExamplePrompt);
     return () => window.removeEventListener('examplePrompt', handleExamplePrompt);
   }, [onSendMessage]);
+
+  useEffect(() => {
+    const handleEditPrompt = (event) => {
+      const text = event?.detail?.text || '';
+      const index = Number.isInteger(event?.detail?.index) ? event.detail.index : null;
+      setInput(text);
+      setEditContext(index);
+      requestAnimationFrame(() => {
+        if (textAreaRef.current) {
+          textAreaRef.current.focus();
+          const cursor = text.length;
+          textAreaRef.current.setSelectionRange(cursor, cursor);
+        }
+      });
+    };
+
+    window.addEventListener('editPrompt', handleEditPrompt);
+    return () => window.removeEventListener('editPrompt', handleEditPrompt);
+  }, []);
+
+  useEffect(() => {
+    if (activeEditMessageIndex === null) {
+      setEditContext(null);
+    }
+  }, [activeEditMessageIndex]);
 
   useEffect(() => {
     const handleOutsideClick = (event) => {
@@ -283,8 +318,9 @@ const InputArea = ({ onSendMessage, isLoading, disabled, isSessionMode = false }
   const totalAttachmentBytes = attachments.reduce((sum, file) => sum + (file.size || 0), 0);
 
   return (
-    <div className="sticky bottom-0 z-20 bg-transparent border-transparent px-2 sm:px-3 pt-1 pb-[calc(env(safe-area-inset-bottom)+10px)] animate-soft-rise">
+    <div className="sticky bottom-0 z-20 bg-transparent border-transparent px-2 sm:px-3 pb-[calc(env(safe-area-inset-bottom)+4px)] animate-soft-rise">
       <div className="max-w-[920px] mx-auto">
+  
         <form
           onSubmit={handleSubmit}
           onDragOver={handleDragOver}
@@ -305,6 +341,22 @@ const InputArea = ({ onSendMessage, isLoading, disabled, isSessionMode = false }
             onChange={handleFileChange}
             className="hidden"
           />
+
+          {editContext !== null && (
+            <div className="mb-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 flex items-center justify-between gap-2">
+              <span>Editing previous prompt and generating a new response version.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditContext(null);
+                  onCancelEditPrompt?.();
+                }}
+                className="text-amber-100 hover:text-white transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
 
           {attachments.length > 0 && (
             <div className="mb-2 rounded-2xl border border-white/10 bg-secondary-bg/60 p-2">

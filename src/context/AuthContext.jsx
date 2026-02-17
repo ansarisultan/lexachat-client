@@ -35,6 +35,9 @@ export const AuthProvider = ({ children }) => {
   });
 
   useEffect(() => {
+    // Warm the backend in background to reduce first-login cold-start delay.
+    void apiService.get('/health').catch(() => {});
+
     // Check for existing token
     const token = localStorage.getItem('token');
     if (token) {
@@ -64,17 +67,12 @@ export const AuthProvider = ({ children }) => {
   const signup = async (userData) => {
     try {
       const response = await apiService.post('/auth/signup', userData);
-      const { token, data } = response.data;
-      
-      localStorage.setItem('token', token);
-      apiService.setToken(token);
-      setUser(data.user);
-      
-      // Switch to session mode on signup
-      setMode('session');
-      localStorage.setItem('chatMode', 'session');
-      
-      return { success: true };
+
+      return {
+        success: true,
+        message: response.data?.message || 'Signup successful. Please verify your email before logging in.',
+        verifyUrl: response.data?.data?.verifyUrl || ''
+      };
     } catch (error) {
       return { 
         success: false, 
@@ -143,6 +141,19 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const updateProfile = async (profile) => {
+    try {
+      const response = await apiService.patch('/auth/profile', profile);
+      setUser(response.data?.data?.user || null);
+      return { success: true };
+    } catch (error) {
+      return {
+        success: false,
+        error: parseApiError(error, 'Failed to update profile')
+      };
+    }
+  };
+
   const changePassword = async (currentPassword, newPassword) => {
     try {
       await apiService.patch('/auth/change-password', {
@@ -166,6 +177,7 @@ export const AuthProvider = ({ children }) => {
     login,
     logout,
     switchMode,
+    updateProfile,
     updatePreferences,
     changePassword,
     isAuthenticated: !!user

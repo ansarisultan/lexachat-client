@@ -8,11 +8,26 @@ const ThemeToggle = () => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
+  useEffect(() => {
+    const syncTheme = () => {
+      const stored = localStorage.getItem("lexachat-theme") || "cyber";
+      setTheme(stored);
+    };
+
+    window.addEventListener("storage", syncTheme);
+    window.addEventListener("lexachat-theme-change", syncTheme);
+    return () => {
+      window.removeEventListener("storage", syncTheme);
+      window.removeEventListener("lexachat-theme-change", syncTheme);
+    };
+  }, []);
+
   const toggleTheme = () => {
     const nextTheme = theme === "cyber" ? "light" : "cyber";
     setTheme(nextTheme);
     document.documentElement.setAttribute("data-theme", nextTheme);
     localStorage.setItem("lexachat-theme", nextTheme);
+    window.dispatchEvent(new Event("lexachat-theme-change"));
   };
 
   return (

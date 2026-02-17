@@ -10,37 +10,48 @@ import {
   WifiOff
 } from 'lucide-react';
 
-const ChatContainer = ({ messages, isLoading, apiStatus, isSessionMode = false }) => {
+const ChatContainer = ({
+  messages,
+  isLoading,
+  apiStatus,
+  isSessionMode = false,
+  onEditPrompt,
+  onRegenerateResponse,
+  onSetAiVersion
+}) => {
   const messagesEndRef = useRef(null);
   const containerRef = useRef(null);
+  const prevLengthRef = useRef(0);
+  const messageRefs = useRef({});
 
-  // Auto scroll to bottom with better mobile handling
+  // Keep every newly added message visible from its start.
   useEffect(() => {
-    const scrollToBottom = () => {
-      if (messagesEndRef.current && messages.length > 0 && containerRef.current) {
-        const container = containerRef.current;
-        
-        // Smooth scroll for desktop, instant for mobile for better UX
-        const behavior = window.innerWidth < 768 ? 'auto' : 'smooth';
-        
-        // Only scroll if we're not near the bottom already (prevents excessive scrolling)
-        const containerHeight = container.scrollHeight;
-        const currentScroll = container.scrollTop + container.clientHeight;
-        const threshold = containerHeight - 150;
-        
-        if (currentScroll < threshold || isLoading) {
-          messagesEndRef.current.scrollIntoView({ 
-            behavior,
-            block: 'end'
-          });
-        }
-      }
-    };
+    const timeoutId = setTimeout(() => {
+      const prevLength = prevLengthRef.current;
+      const lastMessage = messages[messages.length - 1];
+      const behavior = window.innerWidth < 768 ? 'auto' : 'smooth';
 
-    // Add a small delay for better UX
-    const timeoutId = setTimeout(scrollToBottom, 150);
+      if (messages.length > prevLength && lastMessage) {
+        const key = lastMessage.id || `${messages.length - 1}`;
+        const node = messageRefs.current[key];
+        if (node) {
+          node.scrollIntoView({ behavior, block: 'start' });
+        }
+      } else if (messagesEndRef.current && messages.length > 0 && isLoading) {
+        messagesEndRef.current.scrollIntoView({ behavior, block: 'end' });
+      }
+
+      prevLengthRef.current = messages.length;
+    }, 120);
+
     return () => clearTimeout(timeoutId);
   }, [messages, isLoading]);
+
+  useEffect(() => {
+    if (messages.length === 0 && containerRef.current) {
+      containerRef.current.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [messages.length]);
 
   // Get API status icon and color
   const getApiStatusInfo = () => {
@@ -83,7 +94,7 @@ const ChatContainer = ({ messages, isLoading, apiStatus, isSessionMode = false }
             : 'bg-gradient-to-b from-primary-bg to-gray-900/30'
         }`}
       >
-        <div className="min-h-screen flex flex-col items-center justify-start pt-6 sm:pt-8 md:pt-12 pb-16 
+        <div className="min-h-screen flex flex-col items-center justify-start pt-16 sm:pt-20 md:pt-24 pb-16 
           px-3 xs:px-4 sm:px-6 md:px-8 lg:px-12">
        <div className="max-w-4xl mx-auto">
 
@@ -322,6 +333,10 @@ const ChatContainer = ({ messages, isLoading, apiStatus, isSessionMode = false }
   return (
    <div
   ref={containerRef}
+  style={{
+    scrollPaddingTop: 'var(--chat-header-offset, 120px)',
+    paddingTop: 'calc(var(--chat-header-offset, 120px) - 56px)'
+  }}
   className={`
     flex-1 min-h-0 overflow-y-auto scroll-smooth w-full
     ${isSessionMode ? 'bg-gradient-to-b from-primary-bg/20 via-card-bg/20 to-transparent' : 'bg-gradient-to-b from-primary-bg/30 to-transparent'}
@@ -335,34 +350,48 @@ const ChatContainer = ({ messages, isLoading, apiStatus, isSessionMode = false }
     w-full
     sm:max-w-4xl
     mx-auto
-    px-2 sm:px-4 md:px-6
-    py-3 sm:py-4 md:py-6
+    px-3 sm:px-4 md:px-6
+    py-2 sm:py-3 md:py-5
     space-y-3 sm:space-y-4 md:space-y-6
   "
 >
-
       {messages.map((msg, index) => (
         <div
-          key={index}
+          key={msg.id || index}
+          ref={(node) => {
+            const key = msg.id || `${index}`;
+            if (node) {
+              messageRefs.current[key] = node;
+            } else {
+              delete messageRefs.current[key];
+            }
+          }}
+          style={{
+            scrollMarginTop: 'var(--chat-header-offset, 96px)',
+            ...(index >= messages.length - 12 ? { animationDelay: `${(index % 12) * 40}ms` } : {})
+          }}
           className={
             index >= messages.length - 12
               ? `animate-fade-in animate-once ${msg.sender === 'user' ? 'animate-slide-left' : 'animate-slide-right'}`
               : ''
           }
-          style={index >= messages.length - 12 ? { animationDelay: `${(index % 12) * 40}ms` } : undefined}
         >
           <Message
             message={msg}
             isUser={msg.sender === 'user'}
             apiStatus={apiStatus}
+            messageIndex={index}
+            onEditPrompt={onEditPrompt}
+            onRegenerateResponse={onRegenerateResponse}
+            onSetAiVersion={onSetAiVersion}
           />
         </div>
       ))}
     </div>
         {/* Loading indicator - Responsive */}
        {isLoading && (
-  <div className="flex mb-4 animate-fade-in">
-    <div className="max-w-[75%]">
+  <div className="w-full sm:max-w-4xl mx-auto px-3 sm:px-4 md:px-6 mb-4 animate-fade-in">
+    <div className="max-w-[85%] sm:max-w-[75%]">
 
       {/* Subtle status */}
       <div className="flex items-center gap-2 mb-2">
@@ -407,7 +436,7 @@ const ChatContainer = ({ messages, isLoading, apiStatus, isSessionMode = false }
         
         {/* API Status Indicator in Chat */}
         {apiStatus !== 'groq' && messages.length > 0 && (
-          <div className="flex justify-center animate-fade-in">
+          <div className="w-full sm:max-w-4xl mx-auto px-3 sm:px-4 md:px-6 flex justify-center animate-fade-in">
             <div className={`inline-flex items-center gap-2 px-3 py-1.5 sm:px-4 sm:py-2 
               rounded-full ${apiStatusInfo.bg} border ${apiStatusInfo.color.replace('text-', 'border-')}/30 
               backdrop-blur-sm text-xs sm:text-sm`}>
