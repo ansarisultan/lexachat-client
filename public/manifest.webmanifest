@@ -1,0 +1,28 @@
+{
+  "name": "LexaChat AI",
+  "short_name": "LexaChat",
+  "description": "Developer-focused AI chat assistant built as part of FuncLexa.",
+  "theme_color": "#00E5FF",
+  "background_color": "#050B14",
+  "display": "standalone",
+  "scope": "/",
+  "start_url": "/",
+  "icons": [
+    {
+      "src": "/svg.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/svg.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/svg.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

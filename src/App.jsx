@@ -5,9 +5,7 @@ import InputArea from './components/chat/InputArea';
 import ChatSidebar from './components/chat/ChatSidebar';
 import chatStorage from './services/chatStorageFactory';
 import apiService from './services/apiService';
-import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist';
-import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ChatProvider } from './context/ChatContext';
 import LandingPage from './components/landing/LandingPage';
@@ -17,17 +15,48 @@ import ForgotPassword from './components/auth/ForgotPassword';
 import ResetPassword from './components/auth/ResetPassword';
 import VerifyEmail from './components/auth/VerifyEmail';
 import ProtectedRoute from './components/auth/ProtectedRoute';
-
-GlobalWorkerOptions.workerSrc = pdfWorker;
+import { isElectronDesktopRuntime } from './utils/runtime';
+import { safeLocalStorageGet, safeLocalStorageSet } from './utils/safeStorage';
+import { persistTheme, readStoredTheme } from './utils/theme';
+import { Check, Github, Globe, Link2, Linkedin, Plus, Settings2, Sparkles, UserRound, X } from 'lucide-react';
 
 const API_CONFIG = {
-  MODEL: 'meta-llama/llama-4-scout-17b-16e-instruct'
+  MODEL: 'llama-3.3-70b-versatile'
 };
 
 const createMessageId = () =>
   `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 const createSessionId = () =>
   `s-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const USER_CACHE_KEY = 'lexachat-user-cache';
+let pdfRuntimeLoader = null;
+
+const loadPdfRuntime = async () => {
+  if (!pdfRuntimeLoader) {
+    pdfRuntimeLoader = Promise.all([
+      import('pdfjs-dist'),
+      import('pdfjs-dist/build/pdf.worker.min.mjs?url')
+    ]).then(([pdfjs, workerModule]) => {
+      pdfjs.GlobalWorkerOptions.workerSrc = workerModule.default;
+      return pdfjs;
+    });
+  }
+
+  return pdfRuntimeLoader;
+};
+
+const readCachedUserKey = () => {
+  try {
+    const cached = safeLocalStorageGet(USER_CACHE_KEY, '');
+    if (!cached) return '';
+    const parsed = JSON.parse(cached);
+    const value = parsed?._id || parsed?.email;
+    return typeof value === 'string' && value.trim() ? value : '';
+  } catch {
+    return '';
+  }
+};
 
 const toServerMessageShape = (message = {}) => ({
   text: typeof message.text === 'string' ? message.text : '',
@@ -43,46 +72,17 @@ const detectResponseFormatHint = (text = '') => {
   if (/\b(diagram|flowchart|flow chart|mermaid|uml|sequence diagram|erd|architecture diagram|mind map)\b/.test(prompt)) {
     return 'diagram';
   }
-  if (isImageGenerationRequest(prompt)) {
-    return 'image';
-  }
+  // Image generation is disabled.
+  // if (isImageGenerationRequest(prompt)) {
+  //   return 'image';
+  // }
   return null;
 };
 
-const isImageGenerationRequest = (text = '') => {
-  const prompt = text.toLowerCase();
-  const isDiagramRequest = /\b(diagram|flowchart|flow chart|mermaid|uml|sequence|erd|architecture)\b/.test(prompt);
-  if (isDiagramRequest) return false;
-
-  const imageTerms = /\b(image|photo|picture|illustration|artwork|art|logo|poster|avatar|wallpaper|icon|thumbnail|banner)\b/.test(prompt);
-  const drawTerms = /\b(draw|sketch|paint|render|illustrate|imagine)\b/.test(prompt);
-  const genTerms = /\b(generate|create|make|design|produce)\b/.test(prompt);
-  const explicitImageCommand = /^\/image\b/i.test(text.trim());
-  const createVisualPattern = /(generate|create|make|design|draw|render)\s+.+\s+(image|photo|picture|logo|poster|banner|art)/i.test(text);
-
-  return explicitImageCommand || imageTerms || createVisualPattern || (drawTerms && !isDiagramRequest) || (genTerms && imageTerms);
-};
-
-const extractImagePrompt = (text = '') => {
-  const normalized = text.replace(/\s+/g, ' ').trim();
-  const cleaned = normalized
-    .replace(/^(please\s+)?(generate|create|make|design|produce|render)\s+(an?\s+)?(image|photo|picture|illustration|artwork|logo|poster|avatar|wallpaper|icon|banner|thumbnail)\s*(of|for)?\s*/i, '')
-    .replace(/^(please\s+)?(draw|sketch|paint|render|illustrate)\s+(an?\s+)?(image|photo|picture|illustration|artwork)?\s*(of|for)?\s*/i, '')
-    .replace(/^\/image\s*/i, '')
-    .trim();
-
-  return cleaned.length >= 4 ? cleaned : normalized;
-};
-
-const buildImageResponse = (text = '') => {
-  const prompt = extractImagePrompt(text);
-  const enhancedPrompt = `${prompt}, highly detailed, cinematic lighting, sharp focus, digital art`;
-  const seed = Date.now();
-  const apiBase = String(apiService.baseURL || '/api').replace(/\/+$/, '');
-  const imageUrl = `${apiBase}/ai/image?prompt=${encodeURIComponent(enhancedPrompt || 'futuristic AI assistant')}&w=1024&h=1024&seed=${seed}`;
-
-  return `Generated image for: ${prompt}\n\n![Generated image](${imageUrl})\n\nWant a better version? Tell me style, lighting, angle, and aspect ratio.`;
-};
+// Image generation helpers are intentionally disabled.
+// const isImageGenerationRequest = (text = '') => { ... };
+// const extractImagePrompt = (text = '') => { ... };
+// const buildImageResponse = (text = '') => { ... };
 
 const createVersionEntry = (text) => ({
   id: createMessageId(),
@@ -134,6 +134,56 @@ const normalizeMessage = (message = {}) => {
 const normalizeMessages = (messages = []) =>
   (Array.isArray(messages) ? messages : []).map(normalizeMessage);
 
+const normalizeMemorySettings = (memory = {}) => ({
+  preferredName: typeof memory?.preferredName === 'string' ? memory.preferredName : '',
+  responseTone: typeof memory?.responseTone === 'string' ? memory.responseTone : '',
+  customPrompt: typeof memory?.customPrompt === 'string' ? memory.customPrompt : '',
+  savedMemories: Array.isArray(memory?.savedMemories)
+    ? memory.savedMemories.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim())
+    : []
+});
+
+const parseSavedMemoriesInput = (value = '') =>
+  value
+    .split('\n')
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, 25);
+
+const formatSavedMemoriesInput = (items = []) =>
+  (Array.isArray(items) ? items : []).filter(Boolean).join('\n');
+
+const REMEMBER_PATTERNS = [
+  /^(?:please\s+)?remember\s+(?:this|that)?[\s,:-]*(.+)$/i,
+  /^(?:please\s+)?save\s+(?:this|that)?\s*(?:in|to)\s+(?:your\s+)?memory[\s,:-]*(.+)$/i,
+  /^(?:please\s+)?store\s+(?:this|that)?\s*(?:in|to)\s+(?:your\s+)?memory[\s,:-]*(.+)$/i
+];
+
+const extractRememberContent = (text = '') => {
+  const normalized = typeof text === 'string' ? text.trim() : '';
+  if (!normalized) return '';
+
+  for (const pattern of REMEMBER_PATTERNS) {
+    const match = normalized.match(pattern);
+    if (match?.[1]) {
+      return match[1].trim();
+    }
+  }
+
+  return '';
+};
+
+const mergeSavedMemories = (existing = [], nextItem = '') => {
+  const normalizedExisting = Array.isArray(existing)
+    ? existing.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim())
+    : [];
+  const candidate = typeof nextItem === 'string' ? nextItem.trim() : '';
+  if (!candidate) return normalizedExisting;
+
+  const withoutDuplicate = normalizedExisting.filter((item) => item.toLowerCase() !== candidate.toLowerCase());
+  return [candidate, ...withoutDuplicate].slice(0, 25);
+};
+
 const mergeSessionLists = (baseList = [], incomingList = []) => {
   const byId = new Map();
 
@@ -153,139 +203,524 @@ const mergeSessionLists = (baseList = [], incomingList = []) => {
 const GeneralSettingsModal = ({
   open,
   user,
+  isSessionMode,
   selectedTheme,
   onThemeChange,
   profileName,
   onProfileNameChange,
-  profileBio,
-  onProfileBioChange,
+  profileEmail,
+  profilePhone,
+  onProfilePhoneChange,
   profileAvatar,
   onProfileAvatarChange,
   onAvatarFileSelect,
+  portfolioLink,
+  onPortfolioLinkChange,
+  showPortfolioBadge,
+  onTogglePortfolioBadge,
+  linkedinLink,
+  onLinkedinLinkChange,
+  showLinkedinBadge,
+  onToggleLinkedinBadge,
+  githubLink,
+  onGithubLinkChange,
+  showGithubBadge,
+  onToggleGithubBadge,
+  memoryPreferredName,
+  onMemoryPreferredNameChange,
+  memoryResponseTone,
+  onMemoryResponseToneChange,
+  memoryCustomPrompt,
+  onMemoryCustomPromptChange,
+  savedMemoriesText,
+  onSavedMemoriesTextChange,
   saveError,
   onClose,
   onSave,
-  saving
+  saving,
+  onLogout,
+  loggingOut
 }) => {
   if (!open) return null;
 
   const themes = [
-    { id: 'cyber', label: 'Cyber' },
+    { id: 'cyber', label: 'Default' },
+    { id: 'dark', label: 'Dark' },
     { id: 'light', label: 'Light' }
   ];
+  const tabs = [
+    { id: 'general', label: 'General', icon: Settings2 },
+    { id: 'account', label: 'Account', icon: Link2 },
+    { id: 'personalization', label: 'Personalization', icon: Sparkles }
+  ];
+  const profileLinks = [
+    { id: 'portfolio', href: portfolioLink, active: showPortfolioBadge, icon: Globe, label: 'Portfolio' },
+    { id: 'linkedin', href: linkedinLink, active: showLinkedinBadge, icon: Linkedin, label: 'LinkedIn' },
+    { id: 'github', href: githubLink, active: showGithubBadge, icon: Github, label: 'GitHub' }
+  ].filter((item) => item.active && item.href);
+  const [activeTab, setActiveTab] = useState('general');
+
+  useEffect(() => {
+    if (open) {
+      setActiveTab('general');
+    }
+  }, [open]);
+
+  const panelTitle =
+    activeTab === 'general'
+      ? 'General'
+      : activeTab === 'account'
+        ? 'Account'
+        : 'Personalization';
 
   return (
-    <div className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-xl rounded-2xl border border-electric-cyan/30 bg-secondary-bg/95 p-6 shadow-[0_0_45px_rgba(0,229,255,0.22)] animate-soft-rise">
-        <div className="mb-4">
-          <p className="text-xs uppercase tracking-[0.2em] text-electric-cyan">General Settings</p>
-          <h2 className="text-2xl font-semibold text-white mt-1">Welcome, {user?.name || 'User'}</h2>
-          <p className="text-sm text-gray-400 mt-2">
-            Update your session preferences before you start chatting.
-          </p>
-        </div>
+    <div className="fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-hidden">
+      <div className="relative w-full max-w-[min(100vw-1.5rem,26rem)] sm:max-w-2xl md:max-w-5xl max-h-[88dvh] sm:max-h-[90dvh] overflow-hidden rounded-[26px] md:rounded-[28px] border border-electric-cyan/20 bg-[radial-gradient(circle_at_top,_rgba(0,229,255,0.12),_transparent_30%),linear-gradient(180deg,rgba(9,16,30,0.98),rgba(5,11,20,0.96))] shadow-[0_0_55px_rgba(0,229,255,0.16)] animate-soft-rise">
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute right-3 top-3 z-20 w-10 h-10 rounded-2xl border border-white/10 bg-black/20 text-gray-300 flex items-center justify-center hover:text-white hover:border-electric-cyan/30 md:right-4 md:top-4"
+          aria-label="Close settings"
+        >
+          <X className="w-4 h-4" />
+        </button>
 
-        <div className="space-y-4">
-          <div className="rounded-lg border border-gray-700 bg-card-bg/50 p-3">
-            <p className="text-sm text-gray-300 mb-3">Profile</p>
-            <div className="flex items-start gap-3">
-              <div className="w-12 h-12 rounded-xl overflow-hidden border border-electric-cyan/30 bg-card-bg/60 flex items-center justify-center">
-                {profileAvatar ? (
-                  <img src={profileAvatar} alt="Profile" className="w-full h-full object-cover" />
+        <div className="flex h-full max-h-[88dvh] sm:max-h-[90dvh] flex-col md:flex-row">
+          <div className="w-full md:w-80 shrink-0 border-b md:border-b-0 md:border-r border-white/10 bg-primary-bg/60 p-4 sm:p-5 md:p-6">
+            <div className="mb-4 md:mb-6 pr-12 md:pr-14">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-[11px] uppercase tracking-[0.24em] text-electric-cyan">LexaChat Settings</p>
+                <span className="text-[10px] uppercase tracking-[0.16em] px-2 py-1 rounded-full border border-electric-cyan/30 text-electric-cyan/90 bg-electric-cyan/10">
+                  FuncLexa
+                </span>
+              </div>
+              <div className="mt-4 flex items-center gap-3 rounded-3xl border border-white/10 bg-white/5 px-3 py-3">
+                <div className="w-12 h-12 rounded-2xl overflow-hidden border border-electric-cyan/30 bg-card-bg/60 flex items-center justify-center">
+                  {profileAvatar ? (
+                    <img src={profileAvatar} alt="Profile" className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="text-sm text-electric-cyan font-semibold">
+                      {(profileName || user?.name || 'U').trim().charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-white truncate">{profileName || user?.name || 'User'}</p>
+                  <p className="text-xs text-gray-400 truncate">{profileEmail || user?.email || 'Session settings'}</p>
+                </div>
+                {profileLinks.length > 0 ? (
+                  <div className="flex items-center gap-1.5">
+                    {profileLinks.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <a
+                          key={item.id}
+                          href={item.href}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="w-8 h-8 rounded-xl border border-electric-cyan/30 bg-electric-cyan/10 text-electric-cyan flex items-center justify-center hover:bg-electric-cyan/20 transition-colors"
+                          title={item.label}
+                        >
+                          <Icon className="w-3.5 h-3.5" />
+                        </a>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 md:flex md:flex-col md:gap-2">
+              {tabs.map((tab) => {
+                const Icon = tab.icon;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`min-w-0 md:w-full flex items-center justify-center md:justify-start gap-2 md:gap-3 rounded-2xl px-2.5 md:px-3 py-3 text-center md:text-left transition-all ${
+                      activeTab === tab.id
+                        ? 'bg-electric-cyan/12 text-white border border-electric-cyan/30 shadow-[0_10px_30px_-20px_rgba(0,229,255,0.8)]'
+                        : 'text-gray-400 border border-transparent hover:bg-white/5 hover:text-gray-200'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 ${activeTab === tab.id ? 'text-electric-cyan' : 'text-gray-500'}`} />
+                    <span className="text-xs sm:text-sm font-medium truncate">{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-4 md:mt-5 rounded-3xl border border-white/10 bg-card-bg/40 p-3.5">
+              <p className="text-xs uppercase tracking-[0.16em] text-gray-500">Mode</p>
+              <p className="text-sm text-white mt-2">{isSessionMode ? 'Session Mode Active' : 'Local Mode Active'}</p>
+              <p className="text-xs text-gray-400 mt-1">
+                {isSessionMode
+                  ? 'Cloud-synced settings and memory are available.'
+                  : 'Sign in to unlock account links and persistent memory.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex-1 min-h-0 flex flex-col">
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 py-5 sm:px-6 md:px-7 md:py-7 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <div className="mb-5 md:mb-7 pr-12 md:pr-16">
+              <h2 className="text-2xl sm:text-3xl font-semibold text-white tracking-tight">{panelTitle}</h2>
+              <p className="text-sm text-gray-400 mt-2 max-w-2xl">
+                {activeTab === 'general'
+                  ? 'Manage your core profile, theme, and basic contact details.'
+                  : activeTab === 'account'
+                    ? 'Save your public portfolio and social links for your LexaChat account.'
+                    : 'Control how LexaChat remembers and responds to you in Session Mode.'}
+              </p>
+            </div>
+
+            {activeTab === 'general' ? (
+              <div className="space-y-5">
+                <div className="rounded-[26px] border border-white/10 bg-card-bg/40 p-4 sm:p-5 md:p-6">
+                  <div className="flex items-center gap-2 mb-4">
+                    <UserRound className="w-4 h-4 text-electric-cyan" />
+                    <p className="text-sm font-medium text-white">Profile</p>
+                  </div>
+
+                  <div className="grid gap-5 lg:grid-cols-[148px_minmax(0,1fr)]">
+                    <div className="flex flex-col items-center lg:items-start gap-3">
+                      <div className="w-24 h-24 rounded-3xl overflow-hidden border border-electric-cyan/30 bg-card-bg/60 flex items-center justify-center">
+                        {profileAvatar ? (
+                          <img src={profileAvatar} alt="Profile" className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="text-2xl text-electric-cyan font-semibold">
+                            {(profileName || user?.name || 'U').trim().charAt(0).toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+                      <label className="w-full px-3 py-2 text-xs text-center rounded-xl border border-electric-cyan/30 text-electric-cyan cursor-pointer hover:bg-electric-cyan/10">
+                        Upload Avatar
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={onAvatarFileSelect}
+                        />
+                      </label>
+                      {profileLinks.length > 0 ? (
+                        <div className="w-full flex flex-wrap items-center justify-center lg:justify-start gap-2">
+                          {profileLinks.map((item) => {
+                            const Icon = item.icon;
+                            return (
+                              <a
+                                key={`${item.id}-general`}
+                                href={item.href}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="w-10 h-10 rounded-2xl border border-electric-cyan/30 bg-electric-cyan/10 text-electric-cyan flex items-center justify-center hover:bg-electric-cyan/20 transition-colors"
+                                title={item.label}
+                              >
+                                <Icon className="w-4 h-4" />
+                              </a>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="text-sm text-gray-300 block mb-2">Name</label>
+                        <input
+                          type="text"
+                          value={profileName}
+                          onChange={(e) => onProfileNameChange(e.target.value)}
+                          placeholder="Your name"
+                          className="w-full bg-card-bg/60 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-200 outline-none focus:border-electric-cyan/40"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-sm text-gray-300 block mb-2">Email</label>
+                        <input
+                          type="email"
+                          value={profileEmail}
+                          readOnly
+                          className="w-full bg-card-bg/40 border border-gray-800 rounded-xl px-3 py-2.5 text-sm text-gray-400 outline-none cursor-not-allowed"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-sm text-gray-300 block mb-2">Phone Number</label>
+                        <input
+                          type="tel"
+                          value={profilePhone}
+                          onChange={(e) => onProfilePhoneChange(e.target.value)}
+                          placeholder="+91 98765 43210"
+                          className="w-full bg-card-bg/60 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-200 outline-none focus:border-electric-cyan/40"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-sm text-gray-300 block mb-2">Avatar URL</label>
+                        <input
+                          type="url"
+                          value={profileAvatar}
+                          onChange={(e) => onProfileAvatarChange(e.target.value)}
+                          placeholder="https://..."
+                          className="w-full bg-card-bg/60 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-200 outline-none focus:border-electric-cyan/40"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-[26px] border border-white/10 bg-card-bg/40 p-4 sm:p-5 md:p-6">
+                  <p className="text-sm font-medium text-white mb-4">Theme</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {themes.map((theme) => (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        onClick={() => onThemeChange(theme.id)}
+                        className={`px-4 py-3 rounded-2xl border text-sm transition-all ${
+                          selectedTheme === theme.id
+                            ? 'border-electric-cyan bg-electric-cyan/15 text-electric-cyan'
+                            : 'border-gray-700 bg-card-bg/60 text-gray-300 hover:border-electric-cyan/40'
+                        }`}
+                      >
+                        {theme.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            {activeTab === 'account' ? (
+              <div className="rounded-[26px] border border-white/10 bg-card-bg/40 p-4 sm:p-5 md:p-6">
+                <div className="flex items-center gap-2 mb-4">
+                  <Link2 className="w-4 h-4 text-electric-cyan" />
+                  <p className="text-sm font-medium text-white">Public Links</p>
+                </div>
+
+                {isSessionMode ? (
+                  <div className="grid gap-4">
+                    <div>
+                      <label className="text-sm text-gray-300 block mb-2">Portfolio</label>
+                      <div className="grid grid-cols-[44px_minmax(0,1fr)_44px] gap-2">
+                        <button
+                          type="button"
+                          className="w-11 h-11 shrink-0 rounded-xl border border-electric-cyan/30 bg-electric-cyan/10 text-electric-cyan flex items-center justify-center"
+                          title="Portfolio"
+                        >
+                          <Globe className="w-4 h-4" />
+                        </button>
+                        <input
+                          type="url"
+                          value={portfolioLink}
+                          onChange={(e) => onPortfolioLinkChange(e.target.value)}
+                          placeholder="https://yourportfolio.com"
+                          className="flex-1 min-w-0 bg-card-bg/60 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-200 outline-none focus:border-electric-cyan/40"
+                        />
+                        <button
+                          type="button"
+                          onClick={onTogglePortfolioBadge}
+                          disabled={!portfolioLink}
+                          className={`w-11 h-11 shrink-0 rounded-xl border flex items-center justify-center transition-colors ${
+                            showPortfolioBadge
+                              ? 'border-neon-green/40 bg-neon-green/10 text-neon-green'
+                              : 'border-gray-700 bg-card-bg/60 text-gray-400 hover:border-electric-cyan/30 hover:text-electric-cyan'
+                          } disabled:opacity-40 disabled:cursor-not-allowed`}
+                          title={showPortfolioBadge ? 'Hide portfolio icon from profile bar' : 'Show portfolio icon in profile bar'}
+                        >
+                          {showPortfolioBadge ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-sm text-gray-300 block mb-2">LinkedIn</label>
+                      <div className="grid grid-cols-[44px_minmax(0,1fr)_44px] gap-2">
+                        <button
+                          type="button"
+                          className="w-11 h-11 shrink-0 rounded-xl border border-electric-cyan/30 bg-electric-cyan/10 text-electric-cyan flex items-center justify-center"
+                          title="LinkedIn"
+                        >
+                          <Linkedin className="w-4 h-4" />
+                        </button>
+                        <input
+                          type="url"
+                          value={linkedinLink}
+                          onChange={(e) => onLinkedinLinkChange(e.target.value)}
+                          placeholder="https://linkedin.com/in/username"
+                          className="flex-1 min-w-0 bg-card-bg/60 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-200 outline-none focus:border-electric-cyan/40"
+                        />
+                        <button
+                          type="button"
+                          onClick={onToggleLinkedinBadge}
+                          disabled={!linkedinLink}
+                          className={`w-11 h-11 shrink-0 rounded-xl border flex items-center justify-center transition-colors ${
+                            showLinkedinBadge
+                              ? 'border-neon-green/40 bg-neon-green/10 text-neon-green'
+                              : 'border-gray-700 bg-card-bg/60 text-gray-400 hover:border-electric-cyan/30 hover:text-electric-cyan'
+                          } disabled:opacity-40 disabled:cursor-not-allowed`}
+                          title={showLinkedinBadge ? 'Hide LinkedIn icon from profile bar' : 'Show LinkedIn icon in profile bar'}
+                        >
+                          {showLinkedinBadge ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-sm text-gray-300 block mb-2">GitHub</label>
+                      <div className="grid grid-cols-[44px_minmax(0,1fr)_44px] gap-2">
+                        <button
+                          type="button"
+                          className="w-11 h-11 shrink-0 rounded-xl border border-electric-cyan/30 bg-electric-cyan/10 text-electric-cyan flex items-center justify-center"
+                          title="GitHub"
+                        >
+                          <Github className="w-4 h-4" />
+                        </button>
+                        <input
+                          type="url"
+                          value={githubLink}
+                          onChange={(e) => onGithubLinkChange(e.target.value)}
+                          placeholder="https://github.com/username"
+                          className="flex-1 min-w-0 bg-card-bg/60 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-200 outline-none focus:border-electric-cyan/40"
+                        />
+                        <button
+                          type="button"
+                          onClick={onToggleGithubBadge}
+                          disabled={!githubLink}
+                          className={`w-11 h-11 shrink-0 rounded-xl border flex items-center justify-center transition-colors ${
+                            showGithubBadge
+                              ? 'border-neon-green/40 bg-neon-green/10 text-neon-green'
+                              : 'border-gray-700 bg-card-bg/60 text-gray-400 hover:border-electric-cyan/30 hover:text-electric-cyan'
+                          } disabled:opacity-40 disabled:cursor-not-allowed`}
+                          title={showGithubBadge ? 'Hide GitHub icon from profile bar' : 'Show GitHub icon in profile bar'}
+                        >
+                          {showGithubBadge ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-gray-500">
+                      Use the `+` button to add that link icon to your profile bar beside the avatar.
+                    </p>
+                  </div>
                 ) : (
-                  <span className="text-sm text-electric-cyan font-semibold">
-                    {(profileName || user?.name || 'U').trim().charAt(0).toUpperCase()}
-                  </span>
+                  <div className="rounded-2xl border border-dashed border-white/10 bg-primary-bg/40 p-5 text-sm text-gray-400">
+                    Account links are available in Session Mode after login.
+                  </div>
                 )}
               </div>
-              <div className="flex-1 space-y-2">
-                <input
-                  type="text"
-                  value={profileName}
-                  onChange={(e) => onProfileNameChange(e.target.value)}
-                  placeholder="Display name"
-                  className="w-full bg-card-bg/60 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-200 outline-none focus:border-electric-cyan/40"
-                />
-                <textarea
-                  value={profileBio}
-                  onChange={(e) => onProfileBioChange(e.target.value)}
-                  maxLength={280}
-                  rows={2}
-                  placeholder="Bio (optional)"
-                  className="w-full bg-card-bg/60 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-200 outline-none focus:border-electric-cyan/40 resize-none"
-                />
+            ) : null}
+
+            {activeTab === 'personalization' ? (
+              <div className="rounded-[26px] border border-electric-cyan/20 bg-electric-cyan/5 p-4 sm:p-5 md:p-6 space-y-4">
                 <div className="flex items-center gap-2">
-                  <input
-                    type="url"
-                    value={profileAvatar}
-                    onChange={(e) => onProfileAvatarChange(e.target.value)}
-                    placeholder="Avatar image URL (optional)"
-                    className="flex-1 bg-card-bg/60 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-200 outline-none focus:border-electric-cyan/40"
-                  />
-                  <label className="px-3 py-2 text-xs rounded-lg border border-electric-cyan/30 text-electric-cyan cursor-pointer hover:bg-electric-cyan/10">
-                    Upload
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={onAvatarFileSelect}
-                    />
-                  </label>
+                  <Sparkles className="w-4 h-4 text-electric-cyan" />
+                  <p className="text-sm font-medium text-white">LexaChat Memory</p>
+                </div>
+
+                {isSessionMode ? (
+                  <>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="text-sm text-gray-300 block mb-2">Nickname</label>
+                        <input
+                          type="text"
+                          value={memoryPreferredName}
+                          onChange={(e) => onMemoryPreferredNameChange(e.target.value)}
+                          placeholder="How LexaChat should address you"
+                          className="w-full bg-card-bg/60 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-200 outline-none focus:border-electric-cyan/40"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-sm text-gray-300 block mb-2">Preferred tone</label>
+                        <input
+                          type="text"
+                          value={memoryResponseTone}
+                          onChange={(e) => onMemoryResponseToneChange(e.target.value)}
+                          placeholder="Direct, polished, beginner-friendly"
+                          className="w-full bg-card-bg/60 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-gray-200 outline-none focus:border-electric-cyan/40"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-sm text-gray-300 block mb-2">Persistent prompt</label>
+                      <textarea
+                        value={memoryCustomPrompt}
+                        onChange={(e) => onMemoryCustomPromptChange(e.target.value)}
+                        rows={4}
+                        maxLength={1200}
+                        placeholder="Always keep explanations practical. Prefer JavaScript examples unless I ask otherwise."
+                        className="w-full bg-card-bg/60 border border-gray-700 rounded-2xl px-3 py-3 text-sm text-gray-200 outline-none focus:border-electric-cyan/40 resize-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-sm text-gray-300 block mb-2">Saved memory data</label>
+                      <textarea
+                        value={savedMemoriesText}
+                        onChange={(e) => onSavedMemoriesTextChange(e.target.value)}
+                        rows={6}
+                        placeholder={`One memory per line\nI am preparing for MERN interviews\nPrefer short answers first\nMy startup is FuncLexa`}
+                        className="w-full bg-card-bg/60 border border-gray-700 rounded-2xl px-3 py-3 text-sm text-gray-200 outline-none focus:border-electric-cyan/40 resize-none"
+                      />
+                      <p className="mt-2 text-[11px] text-gray-500">
+                        One memory per line. These entries are saved to your Session Mode account memory.
+                      </p>
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-2xl border border-dashed border-white/10 bg-primary-bg/40 p-5 text-sm text-gray-400">
+                    Personalization memory is only saved in Session Mode.
+                  </div>
+                )}
+              </div>
+            ) : null}
+
+            {saveError ? (
+              <div className="mt-5 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+                {saveError}
+              </div>
+            ) : null}
+            </div>
+
+            <div className="border-t border-white/10 bg-[linear-gradient(180deg,rgba(5,11,20,0.2),rgba(5,11,20,0.96))] backdrop-blur-xl px-4 py-3 sm:px-6 md:px-7 md:py-4">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                {isSessionMode ? (
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    disabled={loggingOut}
+                    className="order-3 sm:order-1 px-4 py-2.5 rounded-xl border border-red-500/40 text-red-300 hover:text-white hover:border-red-400 disabled:opacity-60"
+                  >
+                    {loggingOut ? 'Logging out...' : 'Logout'}
+                  </button>
+                ) : (
+                  <div className="hidden sm:block" />
+                )}
+                <div className="order-1 sm:order-2 flex items-center gap-2 sm:ml-auto">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl border border-gray-700 text-gray-300 hover:text-white hover:border-gray-500"
+                  >
+                    Later
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onSave}
+                    disabled={saving}
+                    className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-gradient-to-r from-electric-cyan to-neon-purple text-white disabled:opacity-60"
+                  >
+                    {saving ? 'Saving...' : 'Save Settings'}
+                  </button>
                 </div>
               </div>
             </div>
           </div>
-
-          <div>
-            <label className="text-sm text-gray-300 block mb-2">Theme</label>
-            <div className="grid grid-cols-2 gap-2">
-              {themes.map((theme) => (
-                <button
-                  key={theme.id}
-                  type="button"
-                  onClick={() => onThemeChange(theme.id)}
-                  className={`px-3 py-2 rounded-lg border text-sm transition-all ${
-                    selectedTheme === theme.id
-                      ? 'border-electric-cyan bg-electric-cyan/15 text-electric-cyan'
-                      : 'border-gray-700 bg-card-bg/60 text-gray-300 hover:border-electric-cyan/40'
-                  }`}
-                >
-                  {theme.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-gray-700 bg-card-bg/50 p-3">
-            <p className="text-sm text-gray-300">Storage Mode</p>
-            <p className="text-xs text-gray-400 mt-1">
-              Session mode is active. Chats sync securely to MongoDB cloud storage.
-            </p>
-          </div>
-        </div>
-
-        {saveError ? (
-          <div className="mt-4 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-            {saveError}
-          </div>
-        ) : null}
-
-        <div className="mt-6 flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-lg border border-gray-700 text-gray-300 hover:text-white hover:border-gray-500"
-          >
-            Later
-          </button>
-          <button
-            type="button"
-            onClick={onSave}
-            disabled={saving}
-            className="px-4 py-2 rounded-lg bg-gradient-to-r from-electric-cyan to-neon-purple text-white disabled:opacity-60"
-          >
-            {saving ? 'Saving...' : 'Save Settings'}
-          </button>
         </div>
       </div>
     </div>
@@ -293,9 +728,11 @@ const GeneralSettingsModal = ({
 };
 
 const ChatPage = () => {
-  const { mode, user, updatePreferences, updateProfile } = useAuth();
+  const { mode, user, hasStoredToken, switchMode, updatePreferences, updateProfile, logout } = useAuth();
   const location = useLocation();
-  const isSessionMode = mode === 'session' && Boolean(user);
+  const navigate = useNavigate();
+  const isSessionMode = mode === 'session' && Boolean(user || hasStoredToken);
+  const userMemory = useMemo(() => normalizeMemorySettings(user?.preferences?.memory), [user?.preferences?.memory]);
 
   const [messages, setMessages] = useState([]);
   const [sessions, setSessions] = useState([]);
@@ -305,36 +742,49 @@ const ChatPage = () => {
   const [apiStatus, setApiStatus] = useState('checking');
   const [apiModel, setApiModel] = useState('');
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [selectedTheme, setSelectedTheme] = useState(() => localStorage.getItem('lexachat-theme') || 'cyber');
+  const [selectedTheme, setSelectedTheme] = useState(() => readStoredTheme());
   const [profileName, setProfileName] = useState('');
-  const [profileBio, setProfileBio] = useState('');
+  const [profilePhone, setProfilePhone] = useState('');
   const [profileAvatar, setProfileAvatar] = useState('');
+  const [portfolioLink, setPortfolioLink] = useState('');
+  const [linkedinLink, setLinkedinLink] = useState('');
+  const [githubLink, setGithubLink] = useState('');
+  const [showPortfolioBadge, setShowPortfolioBadge] = useState(false);
+  const [showLinkedinBadge, setShowLinkedinBadge] = useState(false);
+  const [showGithubBadge, setShowGithubBadge] = useState(false);
+  const [memoryPreferredName, setMemoryPreferredName] = useState('');
+  const [memoryResponseTone, setMemoryResponseTone] = useState('');
+  const [memoryCustomPrompt, setMemoryCustomPrompt] = useState('');
+  const [savedMemoriesText, setSavedMemoriesText] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [settingsSaveError, setSettingsSaveError] = useState('');
   const [activeEditMessageIndex, setActiveEditMessageIndex] = useState(null);
+  const [isPerformanceMode, setIsPerformanceMode] = useState(false);
   const [webSearchEnabled, setWebSearchEnabled] = useState(() => {
-    const saved = localStorage.getItem('lexachat-web-search-enabled');
+    const saved = safeLocalStorageGet('lexachat-web-search-enabled', null);
     return saved === null ? true : saved === '1';
   });
 
   const currentSessionIdRef = useRef(null);
   const syncBackoffUntilRef = useRef(0);
   const pendingSyncMapRef = useRef(new Map());
+  const sessionCacheWriteTimerRef = useRef(null);
   const userSessionCacheKey = useMemo(() => {
-    const userKey = user?._id || user?.email;
+    const userKey = user?._id || user?.email || readCachedUserKey();
     if (!userKey) return '';
     return `lexachat-session-cache-${userKey}`;
   }, [user?._id, user?.email]);
   const MAX_PDF_TEXT_CHARS = 12000;
   const sessionParticles = useMemo(
     () =>
-      Array.from({ length: 3 }).map(() => ({
+      Array.from({ length: isPerformanceMode ? 0 : 3 }).map(() => ({
         top: `${Math.random() * 100}%`,
         left: `${Math.random() * 100}%`,
         animationDelay: `${Math.random() * 6}s`,
         animationDuration: `${4 + Math.random() * 5}s`
       })),
-    []
+    [isPerformanceMode]
   );
 
   useEffect(() => {
@@ -342,19 +792,80 @@ const ChatPage = () => {
   }, [currentSessionId]);
 
   useEffect(() => {
-    localStorage.setItem('lexachat-web-search-enabled', webSearchEnabled ? '1' : '0');
+    safeLocalStorageSet('lexachat-web-search-enabled', webSearchEnabled ? '1' : '0');
   }, [webSearchEnabled]);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const mediaReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const mediaReducedData = window.matchMedia?.('(prefers-reduced-data: reduce)');
+
+    const updatePerformanceMode = () => {
+      const lowMemory = Number(window.navigator?.deviceMemory || 0) > 0
+        ? Number(window.navigator.deviceMemory) <= 8
+        : false;
+      const midCpu = Number(window.navigator?.hardwareConcurrency || 0) > 0
+        ? Number(window.navigator.hardwareConcurrency) <= 8
+        : false;
+      const laptopSizedViewport = window.innerWidth <= 1536;
+      const enabled = Boolean(
+        mediaReducedMotion?.matches ||
+        mediaReducedData?.matches ||
+        lowMemory ||
+        midCpu ||
+        laptopSizedViewport
+      );
+
+      setIsPerformanceMode(enabled);
+      document.documentElement.classList.toggle('performance-safe', enabled);
+    };
+
+    updatePerformanceMode();
+    mediaReducedMotion?.addEventListener?.('change', updatePerformanceMode);
+    mediaReducedData?.addEventListener?.('change', updatePerformanceMode);
+    window.addEventListener('resize', updatePerformanceMode);
+
+    return () => {
+      mediaReducedMotion?.removeEventListener?.('change', updatePerformanceMode);
+      mediaReducedData?.removeEventListener?.('change', updatePerformanceMode);
+      window.removeEventListener('resize', updatePerformanceMode);
+      document.documentElement.classList.remove('performance-safe');
+    };
+  }, []);
+
+  useEffect(() => {
     setProfileName(user?.name || '');
-    setProfileBio(user?.bio || '');
+    setProfilePhone(user?.phone || '');
     setProfileAvatar(user?.avatar || '');
-  }, [user?.name, user?.bio, user?.avatar]);
+    setPortfolioLink(user?.links?.portfolio || '');
+    setLinkedinLink(user?.links?.linkedin || '');
+    setGithubLink(user?.links?.github || '');
+    setShowPortfolioBadge(Boolean(user?.linkBadges?.portfolio));
+    setShowLinkedinBadge(Boolean(user?.linkBadges?.linkedin));
+    setShowGithubBadge(Boolean(user?.linkBadges?.github));
+  }, [
+    user?.name,
+    user?.phone,
+    user?.avatar,
+    user?.links?.portfolio,
+    user?.links?.linkedin,
+    user?.links?.github,
+    user?.linkBadges?.portfolio,
+    user?.linkBadges?.linkedin,
+    user?.linkBadges?.github
+  ]);
+
+  useEffect(() => {
+    setMemoryPreferredName(userMemory.preferredName);
+    setMemoryResponseTone(userMemory.responseTone);
+    setMemoryCustomPrompt(userMemory.customPrompt);
+    setSavedMemoriesText(formatSavedMemoriesInput(userMemory.savedMemories));
+  }, [userMemory]);
 
   useEffect(() => {
     const syncThemeFromStorage = () => {
-      const stored = localStorage.getItem('lexachat-theme') || 'cyber';
-      setSelectedTheme(stored);
+      setSelectedTheme(readStoredTheme());
     };
 
     window.addEventListener('storage', syncThemeFromStorage);
@@ -364,17 +875,6 @@ const ChatPage = () => {
       window.removeEventListener('lexachat-theme-change', syncThemeFromStorage);
     };
   }, []);
-
-  useEffect(() => {
-    const userKey = user?._id || user?.email;
-    if (!isSessionMode || !userKey) return;
-    const storageKey = `lexachat-settings-opened-${userKey}`;
-    const alreadyOpened = sessionStorage.getItem(storageKey) === '1';
-    if (!alreadyOpened) {
-      setShowSettingsModal(true);
-      sessionStorage.setItem(storageKey, '1');
-    }
-  }, [isSessionMode, user]);
 
   useEffect(() => {
     if (showSettingsModal) {
@@ -391,6 +891,22 @@ const ChatPage = () => {
       window.history.replaceState(null, '', `${location.pathname}${next ? `?${next}` : ''}`);
     }
   }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const requestedMode = params.get('mode');
+    if (requestedMode !== 'local' && requestedMode !== 'session') return;
+    if (requestedMode === mode) return;
+
+    if (requestedMode === 'session') {
+      if (user || hasStoredToken) {
+        switchMode('session');
+      }
+      return;
+    }
+
+    switchMode('local');
+  }, [location.search, mode, user, hasStoredToken, switchMode]);
 
   const checkApiStatus = () => {
     setApiStatus('groq');
@@ -410,7 +926,7 @@ const ChatPage = () => {
     if (!userSessionCacheKey) return [];
 
     try {
-      const raw = localStorage.getItem(userSessionCacheKey);
+      const raw = safeLocalStorageGet(userSessionCacheKey, '');
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return [];
@@ -427,37 +943,45 @@ const ChatPage = () => {
     if (!userSessionCacheKey) return;
 
     try {
-      localStorage.setItem(userSessionCacheKey, JSON.stringify(nextSessions));
+      safeLocalStorageSet(userSessionCacheKey, JSON.stringify(nextSessions));
     } catch {
       // Ignore quota errors.
     }
   };
 
-  const pullSessionsFromServer = async () => {
+  const pullSessionsFromServer = async (retries = 0) => {
     if (!isSessionMode) return [];
 
-    try {
-      const firstResponse = await apiService.get('/chats/sessions?page=1&limit=100');
-      const firstData = firstResponse.data?.data || {};
-      const pagination = firstData.pagination || {};
-      const totalPages = Number.isFinite(pagination.pages) ? pagination.pages : 1;
-      let allSessions = Array.isArray(firstData.sessions) ? [...firstData.sessions] : [];
+    let lastError = null;
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
+      try {
+        const firstResponse = await apiService.get('/chats/sessions?page=1&limit=100');
+        const firstData = firstResponse.data?.data || {};
+        const pagination = firstData.pagination || {};
+        const totalPages = Number.isFinite(pagination.pages) ? pagination.pages : 1;
+        let allSessions = Array.isArray(firstData.sessions) ? [...firstData.sessions] : [];
 
-      if (totalPages > 1) {
-        for (let page = 2; page <= totalPages && page <= 10; page += 1) {
-          const response = await apiService.get(`/chats/sessions?page=${page}&limit=100`);
-          const nextSessions = response.data?.data?.sessions || [];
-          allSessions = allSessions.concat(nextSessions);
+        if (totalPages > 1) {
+          for (let page = 2; page <= totalPages && page <= 10; page += 1) {
+            const response = await apiService.get(`/chats/sessions?page=${page}&limit=100`);
+            const nextSessions = response.data?.data?.sessions || [];
+            allSessions = allSessions.concat(nextSessions);
+          }
+        }
+
+        const mapped = allSessions.map(mapServerSessionToLocal);
+        setSessions((prev) => mergeSessionLists(prev, mapped));
+        return mapped;
+      } catch (error) {
+        lastError = error;
+        if (attempt < retries) {
+          await wait((attempt + 1) * 2000);
         }
       }
-
-      const mapped = allSessions.map(mapServerSessionToLocal);
-      setSessions((prev) => mergeSessionLists(prev, mapped));
-      return mapped;
-    } catch (error) {
-      console.error('Failed loading sessions from server:', error);
-      return sessions;
     }
+
+    console.error('Failed loading sessions from server:', lastError);
+    return [];
   };
 
   const loadLocalSessions = () => {
@@ -475,7 +999,7 @@ const ChatPage = () => {
         if (cachedSessions.length > 0) {
           setSessions(cachedSessions);
         }
-        await pullSessionsFromServer();
+        await pullSessionsFromServer(2);
         setCurrentSessionId(null);
         currentSessionIdRef.current = null;
         setMessages([]);
@@ -509,7 +1033,30 @@ const ChatPage = () => {
 
   useEffect(() => {
     if (!isSessionMode) return;
-    saveSessionCache(sessions);
+
+    const intervalId = window.setInterval(() => {
+      void pullSessionsFromServer(1);
+    }, 30000);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [isSessionMode]);
+
+  useEffect(() => {
+    if (!isSessionMode) return;
+    if (sessionCacheWriteTimerRef.current) {
+      window.clearTimeout(sessionCacheWriteTimerRef.current);
+    }
+    sessionCacheWriteTimerRef.current = window.setTimeout(() => {
+      saveSessionCache(sessions);
+    }, 700);
+
+    return () => {
+      if (sessionCacheWriteTimerRef.current) {
+        window.clearTimeout(sessionCacheWriteTimerRef.current);
+      }
+    };
   }, [isSessionMode, sessions, userSessionCacheKey]);
 
   const syncSessionToServer = async (session) => {
@@ -618,7 +1165,9 @@ const ChatPage = () => {
   };
 
   const saveMessages = (newMessages) => {
-    const normalizedNewMessages = normalizeMessages(newMessages);
+    // Avoid recreating all message objects on every send/regenerate.
+    // Internal message state is already normalized before this point.
+    const normalizedNewMessages = Array.isArray(newMessages) ? newMessages : normalizeMessages(newMessages);
     const activeSessionId = currentSessionIdRef.current;
 
     if (isSessionMode) {
@@ -693,6 +1242,7 @@ const ChatPage = () => {
 
   const extractPdfText = async (file) => {
     const arrayBuffer = await file.arrayBuffer();
+    const { getDocument } = await loadPdfRuntime();
     const loadingTask = getDocument({ data: new Uint8Array(arrayBuffer) });
     const pdf = await loadingTask.promise;
 
@@ -821,10 +1371,9 @@ const ChatPage = () => {
 
   const callGroqAPI = async (userMessage, attachments = [], options = {}) => {
     const baseMessages = Array.isArray(options?.baseMessages) ? options.baseMessages : messages;
-    const conversationHistory = normalizeMessages(baseMessages).slice(-10);
+    const conversationHistory = baseMessages.slice(-10);
     const prepared = await prepareAttachments(attachments);
     const userContent = buildUserContent(userMessage, prepared, true, options);
-
     const messagesPayload = [
       {
         role: 'system',
@@ -905,14 +1454,15 @@ Current date: ${new Date().toLocaleDateString()}
     const userText = (hasText ? text : 'Sent attachments for analysis.') + attachmentLine;
 
     const trimmedText = hasText ? text.trim() : '';
+    const rememberContent = !hasAttachments && isSessionMode ? extractRememberContent(trimmedText) : '';
     const formatHint = detectResponseFormatHint(trimmedText);
     const editTargetIndex = Number.isInteger(options?.editTargetIndex) ? options.editTargetIndex : null;
     const baseConversation = Number.isInteger(editTargetIndex)
-      ? normalizeMessages(messages.slice(0, editTargetIndex))
-      : normalizeMessages(messages);
+      ? messages.slice(0, editTargetIndex)
+      : messages;
 
     let userMessage = null;
-    let updatedMessages = normalizeMessages(messages);
+    let updatedMessages = [...messages];
 
     if (Number.isInteger(editTargetIndex) && updatedMessages[editTargetIndex]?.sender === 'user') {
       const existing = updatedMessages[editTargetIndex];
@@ -939,13 +1489,46 @@ Current date: ${new Date().toLocaleDateString()}
     setActiveEditMessageIndex(null);
 
     try {
-      const canGenerateImage = hasText && !hasAttachments && isImageGenerationRequest(trimmedText);
-      const response = canGenerateImage
-        ? buildImageResponse(trimmedText)
-        : await callGroqAPI(text, attachments, {
-            ...options,
-            baseMessages: baseConversation
-          });
+      if (rememberContent) {
+        const nextMemory = {
+          ...userMemory,
+          savedMemories: mergeSavedMemories(userMemory.savedMemories, rememberContent)
+        };
+        const memoryResult = await updatePreferences({
+          theme: selectedTheme,
+          defaultMode: 'session',
+          memory: nextMemory
+        });
+
+        if (!memoryResult?.success) {
+          throw new Error(memoryResult?.error || 'Failed to save memory.');
+        }
+
+      }
+
+      if (rememberContent) {
+        setApiStatus('memory');
+        const confirmationMessage = {
+          id: createMessageId(),
+          text: `I’ll remember that for your future Session Mode chats: ${rememberContent}`,
+          sender: 'ai',
+          timestamp: new Date().toISOString(),
+          versions: [createVersionEntry(`I’ll remember that for your future Session Mode chats: ${rememberContent}`)],
+          activeVersion: 0,
+          parentUserMessageId: userMessage.id,
+          formatHint: ''
+        };
+        const finalMessages = [...updatedMessages, confirmationMessage];
+        setMessages(finalMessages);
+        saveMessages(finalMessages);
+        return;
+      }
+
+      // Image generation path disabled: always use chat completion.
+      const response = await callGroqAPI(text, attachments, {
+        ...options,
+        baseMessages: baseConversation
+      });
       const cleanResponse = typeof response === 'string' ? response.trim() : '';
       setApiStatus('groq');
 
@@ -1039,8 +1622,7 @@ Current date: ${new Date().toLocaleDateString()}
   };
 
   const applyTheme = (theme) => {
-    localStorage.setItem('lexachat-theme', theme);
-    document.documentElement.setAttribute('data-theme', theme);
+    persistTheme(theme);
     window.dispatchEvent(new Event('lexachat-theme-change'));
   };
 
@@ -1067,8 +1649,18 @@ Current date: ${new Date().toLocaleDateString()}
     if (isSessionMode) {
       const profileResult = await updateProfile({
         name: profileName,
-        bio: profileBio,
-        avatar: profileAvatar
+        phone: profilePhone,
+        avatar: profileAvatar,
+        links: {
+          portfolio: portfolioLink,
+          linkedin: linkedinLink,
+          github: githubLink
+        },
+        linkBadges: {
+          portfolio: Boolean(portfolioLink) && showPortfolioBadge,
+          linkedin: Boolean(linkedinLink) && showLinkedinBadge,
+          github: Boolean(githubLink) && showGithubBadge
+        }
       });
       if (!profileResult?.success) {
         setSavingSettings(false);
@@ -1078,7 +1670,13 @@ Current date: ${new Date().toLocaleDateString()}
 
       const preferencesResult = await updatePreferences({
         theme: selectedTheme,
-        defaultMode: 'session'
+        defaultMode: 'session',
+        memory: {
+          preferredName: memoryPreferredName,
+          responseTone: memoryResponseTone,
+          customPrompt: memoryCustomPrompt,
+          savedMemories: parseSavedMemoriesInput(savedMemoriesText)
+        }
       });
       if (!preferencesResult?.success) {
         setSavingSettings(false);
@@ -1088,6 +1686,17 @@ Current date: ${new Date().toLocaleDateString()}
     }
     setSavingSettings(false);
     setShowSettingsModal(false);
+  };
+
+  const handleLogoutFromSettings = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logout();
+      navigate('/');
+    } finally {
+      setLoggingOut(false);
+    }
   };
 
   const handleRequestEditPrompt = (messageIndex) => {
@@ -1118,7 +1727,7 @@ Current date: ${new Date().toLocaleDateString()}
   };
 
   const handleRegenerateResponse = async (aiMessageIndex) => {
-    const current = normalizeMessages(messages);
+    const current = [...messages];
     const aiMessage = current[aiMessageIndex];
     if (!aiMessage || aiMessage.sender !== 'ai') return;
 
@@ -1133,13 +1742,11 @@ Current date: ${new Date().toLocaleDateString()}
 
     setIsLoading(true);
     try {
-      const isImageReq = isImageGenerationRequest(userMessage.text || '');
-      const regenerated = isImageReq
-        ? buildImageResponse(userMessage.text || '')
-        : await callGroqAPI(userMessage.text || '', [], {
-            mode: isSessionMode ? 'session' : 'local',
-            baseMessages: current.slice(0, userIndex)
-          });
+      // Image generation path disabled: always use chat completion.
+      const regenerated = await callGroqAPI(userMessage.text || '', [], {
+        mode: isSessionMode ? 'session' : 'local',
+        baseMessages: current.slice(0, userIndex)
+      });
       const cleanResponse = typeof regenerated === 'string' ? regenerated.trim() : '';
       const nextVersion = createVersionEntry(cleanResponse);
 
@@ -1184,7 +1791,13 @@ Current date: ${new Date().toLocaleDateString()}
     ]);
 
     if (isSessionMode) {
-      await syncSessionToServer(renamedSession);
+      const savedSession = await syncSessionToServer(renamedSession);
+      if (savedSession) {
+        setSessions((prev) => {
+          const remaining = prev.filter((item) => item.id !== savedSession.id);
+          return [savedSession, ...remaining];
+        });
+      }
       return;
     }
 
@@ -1193,12 +1806,13 @@ Current date: ${new Date().toLocaleDateString()}
   };
 
   return (
-    <div className="relative h-screen w-full overflow-hidden flex bg-primary-bg animate-app-fade">
+    <div className="lexa-session-shell relative h-[100svh] md:h-[100dvh] w-full overflow-hidden flex bg-primary-bg animate-app-fade">
       <aside
         className={`
+          lexa-session-sidebar
           fixed md:relative z-40
           inset-y-0 left-0
-          h-full w-72 shrink-0
+          h-full w-[86vw] max-w-72 shrink-0
           bg-secondary-bg border-r border-white/10
           transition-transform duration-300 ease-in-out
           ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}
@@ -1227,13 +1841,15 @@ Current date: ${new Date().toLocaleDateString()}
         />
       )}
 
-      <div className="app-bg-effects fixed inset-0 overflow-hidden pointer-events-none">
-        <div className="app-bg-glow absolute top-1/4 left-1/4 w-72 h-72 bg-electric-cyan/10 rounded-full blur-3xl animate-pulse" />
-        <div className="app-bg-glow absolute bottom-1/4 right-1/4 w-96 h-96 bg-neon-purple/10 rounded-full blur-3xl animate-pulse delay-1000" />
-      </div>
+      {!isPerformanceMode && (
+        <div className="app-bg-effects fixed inset-0 overflow-hidden pointer-events-none">
+          <div className="app-bg-glow absolute top-1/4 left-1/4 w-72 h-72 bg-electric-cyan/10 rounded-full blur-3xl animate-pulse" />
+          <div className="app-bg-glow absolute bottom-1/4 right-1/4 w-96 h-96 bg-neon-purple/10 rounded-full blur-3xl animate-pulse delay-1000" />
+        </div>
+      )}
 
-      <div className="flex-1 flex flex-col h-full min-h-0 relative z-10 min-w-0 overflow-hidden">
-        {isSessionMode && (
+      <div className="lexa-session-main flex-1 flex flex-col h-full min-h-0 relative z-10 min-w-0 overflow-hidden">
+        {isSessionMode && !isPerformanceMode && (
           <div className="absolute inset-0 pointer-events-none">
             <div className="absolute inset-0 bg-gradient-to-br from-electric-cyan/8 via-transparent to-neon-purple/10" />
             <div className="absolute inset-0 bg-[url('/grid.svg')] opacity-10" />
@@ -1287,19 +1903,43 @@ Current date: ${new Date().toLocaleDateString()}
       <GeneralSettingsModal
         open={showSettingsModal}
         user={user}
+        isSessionMode={isSessionMode}
         selectedTheme={selectedTheme}
         onThemeChange={setSelectedTheme}
         profileName={profileName}
         onProfileNameChange={setProfileName}
-        profileBio={profileBio}
-        onProfileBioChange={setProfileBio}
+        profileEmail={user?.email || ''}
+        profilePhone={profilePhone}
+        onProfilePhoneChange={setProfilePhone}
         profileAvatar={profileAvatar}
         onProfileAvatarChange={setProfileAvatar}
         onAvatarFileSelect={handleAvatarFileSelect}
+        portfolioLink={portfolioLink}
+        onPortfolioLinkChange={setPortfolioLink}
+        showPortfolioBadge={showPortfolioBadge}
+        onTogglePortfolioBadge={() => setShowPortfolioBadge((prev) => !prev)}
+        linkedinLink={linkedinLink}
+        onLinkedinLinkChange={setLinkedinLink}
+        showLinkedinBadge={showLinkedinBadge}
+        onToggleLinkedinBadge={() => setShowLinkedinBadge((prev) => !prev)}
+        githubLink={githubLink}
+        onGithubLinkChange={setGithubLink}
+        showGithubBadge={showGithubBadge}
+        onToggleGithubBadge={() => setShowGithubBadge((prev) => !prev)}
+        memoryPreferredName={memoryPreferredName}
+        onMemoryPreferredNameChange={setMemoryPreferredName}
+        memoryResponseTone={memoryResponseTone}
+        onMemoryResponseToneChange={setMemoryResponseTone}
+        memoryCustomPrompt={memoryCustomPrompt}
+        onMemoryCustomPromptChange={setMemoryCustomPrompt}
+        savedMemoriesText={savedMemoriesText}
+        onSavedMemoriesTextChange={setSavedMemoriesText}
         saveError={settingsSaveError}
         onClose={() => setShowSettingsModal(false)}
         onSave={handleSaveGeneralSettings}
         saving={savingSettings}
+        onLogout={handleLogoutFromSettings}
+        loggingOut={loggingOut}
       />
     </div>
   );
@@ -1319,14 +1959,49 @@ const DashboardRoute = () => {
   );
 };
 
+const HomeRoute = () => {
+  const { loading, isAuthenticated, hasStoredToken, mode } = useAuth();
+  const isElectronDesktop = isElectronDesktopRuntime();
+  const canResumeSession = isAuthenticated || hasStoredToken || mode === 'session';
+
+  if (isElectronDesktop && loading && hasStoredToken) {
+    return <div className="p-6 text-white">Loading session...</div>;
+  }
+
+  if (isElectronDesktop && canResumeSession) {
+    return <Navigate to="/chat?mode=session" replace />;
+  }
+
+  return <LandingPage />;
+};
+
+const LoginRoute = () => {
+  const { loading, isAuthenticated, hasStoredToken, mode } = useAuth();
+  const isElectronDesktop = isElectronDesktopRuntime();
+  const canResumeSession = isAuthenticated || hasStoredToken || mode === 'session';
+
+  if (isElectronDesktop && loading && hasStoredToken) {
+    return <div className="p-6 text-white">Loading session...</div>;
+  }
+
+  if (isElectronDesktop && canResumeSession) {
+    return <Navigate to="/chat?mode=session" replace />;
+  }
+
+  return <Login />;
+};
+
+const RouterComponent = isElectronDesktopRuntime() ? HashRouter : BrowserRouter;
+
 const App = () => {
   return (
-    <Router>
+    <RouterComponent>
       <AuthProvider>
         <ChatProvider>
           <Routes>
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/login" element={<Login />} />
+            <Route path="/" element={<HomeRoute />} />
+            <Route path="/login" element={<LoginRoute />} />
+            <Route path="/welcome" element={<LandingPage />} />
             <Route path="/signup" element={<Signup />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/forgot-password/*" element={<ForgotPassword />} />
@@ -1338,7 +2013,7 @@ const App = () => {
           </Routes>
         </ChatProvider>
       </AuthProvider>
-    </Router>
+    </RouterComponent>
   );
 };
 

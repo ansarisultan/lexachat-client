@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Message from './Message';
 import { 
   Brain, 
@@ -22,7 +22,34 @@ const ChatContainer = ({
   const messagesEndRef = useRef(null);
   const containerRef = useRef(null);
   const prevLengthRef = useRef(0);
+  const prevLastMessageKeyRef = useRef('');
   const messageRefs = useRef({});
+  const [isLightweightMode, setIsLightweightMode] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => {
+      setIsLightweightMode(window.innerWidth < 768 || motionQuery.matches);
+    };
+    update();
+    motionQuery.addEventListener?.('change', update);
+    window.addEventListener('resize', update);
+    return () => {
+      motionQuery.removeEventListener?.('change', update);
+      window.removeEventListener('resize', update);
+    };
+  }, []);
+
+  const sessionParticles = useMemo(() => {
+    const particleCount = isLightweightMode ? 6 : 14;
+    return Array.from({ length: particleCount }).map(() => ({
+      top: `${Math.random() * 100}%`,
+      left: `${Math.random() * 100}%`,
+      animationDelay: `${Math.random() * 5}s`,
+      animationDuration: `${3 + Math.random() * 5}s`
+    }));
+  }, [isLightweightMode]);
 
   // Keep every newly added message visible from its start.
   useEffect(() => {
@@ -30,28 +57,33 @@ const ChatContainer = ({
       const prevLength = prevLengthRef.current;
       const lastMessage = messages[messages.length - 1];
       const behavior = window.innerWidth < 768 ? 'auto' : 'smooth';
+      const lastMessageKey = lastMessage
+        ? `${lastMessage.id || messages.length - 1}-${lastMessage.activeVersion ?? ''}-${lastMessage.timestamp || ''}-${(lastMessage.text || '').length}`
+        : '';
+      const hasLastMessageChanged = Boolean(lastMessage) && lastMessageKey !== prevLastMessageKeyRef.current;
 
-      if (messages.length > prevLength && lastMessage) {
+      if ((messages.length > prevLength || hasLastMessageChanged) && lastMessage) {
         const key = lastMessage.id || `${messages.length - 1}`;
         const node = messageRefs.current[key];
         if (node) {
-          node.scrollIntoView({ behavior, block: 'start' });
+          node.scrollIntoView({
+            behavior,
+            block: 'start'
+          });
         }
       } else if (messagesEndRef.current && messages.length > 0 && isLoading) {
-        messagesEndRef.current.scrollIntoView({ behavior, block: 'end' });
+        messagesEndRef.current.scrollIntoView({
+          behavior,
+          block: 'end'
+        });
       }
 
       prevLengthRef.current = messages.length;
+      prevLastMessageKeyRef.current = lastMessageKey;
     }, 120);
 
     return () => clearTimeout(timeoutId);
   }, [messages, isLoading]);
-
-  useEffect(() => {
-    if (messages.length === 0 && containerRef.current) {
-      containerRef.current.scrollTo({ top: 0, behavior: 'auto' });
-    }
-  }, [messages.length]);
 
   // Get API status icon and color
   const getApiStatusInfo = () => {
@@ -82,20 +114,72 @@ const ChatContainer = ({
 
   const apiStatusInfo = getApiStatusInfo();
   const ApiStatusIcon = apiStatusInfo.icon;
+  const sessionThemeBackground = isSessionMode ? (
+    <div className="fixed inset-0 pointer-events-none">
+      {/* Background Theme */}
+      {/* Gradient Orbs */}
+      {!isLightweightMode && (
+        <div className="absolute inset-0">
+          <div className="absolute top-16 left-4 sm:left-10 w-56 h-56 sm:w-96 sm:h-96 bg-electric-cyan/20 rounded-full blur-[96px] sm:blur-[128px] animate-pulse-slow" />
+          <div className="absolute bottom-12 right-2 sm:right-10 w-64 h-64 sm:w-[500px] sm:h-[500px] bg-neon-purple/20 rounded-full blur-[96px] sm:blur-[128px] animate-pulse-slow delay-1000" />
+          <div className="hidden sm:block absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] h-[420px] lg:w-[600px] lg:h-[600px] bg-neon-green/10 rounded-full blur-[128px] animate-pulse-slow delay-2000" />
+        </div>
+      )}
+
+      {/* Grid Overlay */}
+      {!isLightweightMode && <div className="absolute inset-0 bg-[url('/grid.svg')] opacity-20" />}
+
+      {/* Floating Particles */}
+      {!isLightweightMode && (
+        <div className="absolute inset-0">
+          {sessionParticles.map((particle, i) => (
+            <div
+              key={i}
+              className="absolute w-1 h-1 bg-electric-cyan/30 rounded-full animate-float"
+              style={particle}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Enhanced session depth */}
+      <div className="absolute inset-0 bg-gradient-to-br from-electric-cyan/[0.03] via-transparent to-neon-purple/[0.04]" />
+      {!isLightweightMode && (
+        <div
+          className="absolute inset-0 opacity-[0.06]"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(45deg, rgba(0,229,255,0.15) 0px, rgba(0,229,255,0.15) 2px, transparent 2px, transparent 8px)'
+          }}
+        />
+      )}
+    </div>
+  ) : null;
 
   // Empty state - Welcome section
   if (messages.length === 0) {
     return (
       <div
         ref={containerRef}
-        className={`flex-1 w-full overflow-y-auto scroll-smooth overscroll-contain custom-scrollbar ${
+        className={`lexa-chat-stage flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden scroll-smooth overscroll-contain custom-scrollbar ${
           isSessionMode
             ? 'bg-gradient-to-b from-primary-bg/30 via-card-bg/30 to-transparent backdrop-blur-[1px]'
-            : 'bg-gradient-to-b from-primary-bg to-gray-900/30'
-        }`}
+            : 'bg-gradient-to-b from-primary-bg via-secondary-bg/30 to-gray-900/20'
+        } relative`}
       >
-        <div className="min-h-screen flex flex-col items-center justify-start pt-16 sm:pt-20 md:pt-24 pb-16 
-          px-3 xs:px-4 sm:px-6 md:px-8 lg:px-12">
+        {sessionThemeBackground}
+        {!isSessionMode && (
+          <div className="pointer-events-none absolute inset-0">
+            <div className="absolute -top-24 left-1/3 h-72 w-72 rounded-full bg-electric-cyan/10 blur-[120px]" />
+            <div className="absolute -bottom-24 right-1/4 h-80 w-80 rounded-full bg-neon-purple/10 blur-[140px]" />
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_20%,rgba(0,229,255,0.06),transparent_45%),radial-gradient(circle_at_80%_10%,rgba(139,92,246,0.05),transparent_40%),radial-gradient(circle_at_50%_85%,rgba(34,197,94,0.04),transparent_45%)]" />
+          </div>
+        )}
+        <div
+          className={`relative z-10 min-h-full flex flex-col items-center justify-start pt-[var(--chat-header-offset,132px)] px-3 xs:px-4 sm:px-6 md:px-8 lg:px-12 ${
+            isSessionMode ? 'pb-36 sm:pb-40' : 'pb-16'
+          }`}
+        >
        <div className="max-w-4xl mx-auto">
 
             
@@ -334,27 +418,39 @@ const ChatContainer = ({
    <div
   ref={containerRef}
   style={{
-    scrollPaddingTop: 'var(--chat-header-offset, 120px)',
-    paddingTop: 'calc(var(--chat-header-offset, 120px) - 56px)'
+    scrollPaddingTop: 'var(--chat-header-offset, 132px)',
+    paddingTop: 'var(--chat-header-offset, 132px)'
   }}
   className={`
-    flex-1 min-h-0 overflow-y-auto scroll-smooth w-full
-    ${isSessionMode ? 'bg-gradient-to-b from-primary-bg/20 via-card-bg/20 to-transparent' : 'bg-gradient-to-b from-primary-bg/30 to-transparent'}
+    lexa-chat-stage
+    flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-smooth w-full
+    ${isSessionMode ? 'bg-gradient-to-b from-primary-bg/20 via-card-bg/20 to-transparent' : 'bg-gradient-to-b from-primary-bg/30 via-secondary-bg/20 to-transparent'}
     custom-scrollbar
-    pb-[160px]
+    ${isSessionMode ? 'pb-36 sm:pb-40' : 'pb-28 sm:pb-36'}
+    relative
   `}
 >
+    {sessionThemeBackground}
+    {!isSessionMode && (
+      <div className="pointer-events-none absolute inset-0">
+        <div className="absolute -top-16 left-1/4 h-56 w-56 rounded-full bg-electric-cyan/8 blur-[110px]" />
+        <div className="absolute -bottom-20 right-1/3 h-64 w-64 rounded-full bg-neon-purple/10 blur-[130px]" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_25%_15%,rgba(0,229,255,0.05),transparent_45%),radial-gradient(circle_at_75%_20%,rgba(139,92,246,0.05),transparent_45%),radial-gradient(circle_at_50%_90%,rgba(34,197,94,0.04),transparent_50%)]" />
+      </div>
+    )}
+    <div className="relative z-10">
     {/* ONE width controller ONLY */}
     <div
   className="
     w-full
     sm:max-w-4xl
     mx-auto
-    px-3 sm:px-4 md:px-6
-    py-2 sm:py-3 md:py-5
+    px-2 sm:px-4 md:px-6
+    py-3 sm:py-4 md:py-6
     space-y-3 sm:space-y-4 md:space-y-6
   "
 >
+
       {messages.map((msg, index) => (
         <div
           key={msg.id || index}
@@ -367,7 +463,7 @@ const ChatContainer = ({
             }
           }}
           style={{
-            scrollMarginTop: 'var(--chat-header-offset, 96px)',
+            scrollMarginTop: 'calc(var(--chat-header-offset, 132px) + 8px)',
             ...(index >= messages.length - 12 ? { animationDelay: `${(index % 12) * 40}ms` } : {})
           }}
           className={
@@ -390,8 +486,8 @@ const ChatContainer = ({
     </div>
         {/* Loading indicator - Responsive */}
        {isLoading && (
-  <div className="w-full sm:max-w-4xl mx-auto px-3 sm:px-4 md:px-6 mb-4 animate-fade-in">
-    <div className="max-w-[85%] sm:max-w-[75%]">
+  <div className="flex mb-4 animate-fade-in">
+    <div className="max-w-[75%]">
 
       {/* Subtle status */}
       <div className="flex items-center gap-2 mb-2">
@@ -436,7 +532,7 @@ const ChatContainer = ({
         
         {/* API Status Indicator in Chat */}
         {apiStatus !== 'groq' && messages.length > 0 && (
-          <div className="w-full sm:max-w-4xl mx-auto px-3 sm:px-4 md:px-6 flex justify-center animate-fade-in">
+          <div className="flex justify-center animate-fade-in">
             <div className={`inline-flex items-center gap-2 px-3 py-1.5 sm:px-4 sm:py-2 
               rounded-full ${apiStatusInfo.bg} border ${apiStatusInfo.color.replace('text-', 'border-')}/30 
               backdrop-blur-sm text-xs sm:text-sm`}>
@@ -449,6 +545,7 @@ const ChatContainer = ({
         {/* Scroll anchor - Responsive height */}
       <div ref={messagesEndRef} className="h-6" />
 
+    </div>
     </div>
   );
 };

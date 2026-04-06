@@ -18,8 +18,9 @@ import {
 
 const ChatModes = () => {
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, hasStoredToken } = useAuth();
   const [selectedMode, setSelectedMode] = useState(null);
+  const canOpenSession = isAuthenticated || hasStoredToken;
 
   const modes = [
     {
@@ -65,7 +66,7 @@ const ChatModes = () => {
     if (modeId === 'local') {
       navigate('/chat?mode=local');
     } else {
-      navigate(isAuthenticated ? '/chat?mode=session' : '/login');
+      navigate(canOpenSession ? '/chat?mode=session' : '/login');
     }
   };
 

@@ -186,9 +186,26 @@ const ChatSidebar = ({
     : 'no sync yet';
   const activityScore = Math.min(100, totalMessages * 3 + normalizedSessions.length * 5);
   const userInitial = (userName || 'U').trim().charAt(0).toUpperCase();
+  const sessionSidebarTheme = isSessionMode ? (
+    <div className="absolute inset-0 pointer-events-none">
+      <div className="absolute inset-0 bg-gradient-to-b from-primary-bg/35 via-card-bg/25 to-primary-bg/35" />
+      <div className="absolute -top-12 -left-14 h-44 w-44 rounded-full bg-electric-cyan/20 blur-3xl" />
+      <div className="absolute bottom-0 right-0 h-52 w-52 rounded-full bg-neon-purple/20 blur-3xl" />
+      <div className="absolute inset-0 bg-[url('/grid.svg')] opacity-10" />
+      <div
+        className="absolute inset-0 opacity-[0.05]"
+        style={{
+          backgroundImage:
+            'repeating-linear-gradient(45deg, rgba(0,229,255,0.14) 0px, rgba(0,229,255,0.14) 2px, transparent 2px, transparent 8px)'
+        }}
+      />
+    </div>
+  ) : null;
 
   return (
-    <div className="w-64 h-[100dvh] flex flex-col bg-gradient-to-b from-secondary-bg via-[#0B1328] to-secondary-bg border-r border-electric-cyan/20 shadow-[0_0_30px_rgba(0,229,255,0.08)] animate-soft-drop">
+    <div className={`lexa-sidebar w-64 h-[100svh] md:h-[100dvh] flex flex-col border-r border-electric-cyan/20 shadow-[0_0_30px_rgba(0,229,255,0.08)] animate-soft-drop relative overflow-hidden ${isSessionMode ? 'bg-primary-bg/95' : 'bg-gradient-to-b from-secondary-bg via-[#0B1328] to-secondary-bg'}`}>
+      {sessionSidebarTheme}
+      <div className="relative z-10 flex h-full flex-col">
       <div className="p-4 border-b border-electric-cyan/20 bg-gradient-to-r from-electric-cyan/5 to-neon-purple/5 backdrop-blur-sm">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-white flex items-center">
@@ -322,6 +339,9 @@ const ChatSidebar = ({
                         value={renameValue}
                         onChange={(event) => setRenameValue(event.target.value)}
                         onClick={(event) => event.stopPropagation()}
+                        onBlur={(event) => {
+                          void submitRename(session.id, event);
+                        }}
                         onKeyDown={(event) => {
                           if (event.key === 'Enter') void submitRename(session.id, event);
                           if (event.key === 'Escape') {
@@ -436,6 +456,7 @@ const ChatSidebar = ({
           <div className="text-[11px] text-gray-400 px-1">Last refresh: {latestSyncTime ? format(new Date(latestSyncTime), 'MMM d, HH:mm:ss') : `syncing ${nowTick}`}</div>
         </div>
       )}
+      </div>
     </div>
   );
 };

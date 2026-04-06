@@ -13,9 +13,10 @@ import {
 
 const Hero = () => {
   const navigate = useNavigate();
-  const { isAuthenticated, loading } = useAuth();
+  const { isAuthenticated, hasStoredToken } = useAuth();
   const [glitchText, setGlitchText] = useState('');
   const fullText = 'Experience the Future of Conversation';
+  const canOpenSession = isAuthenticated || hasStoredToken;
 
   useEffect(() => {
     let i = 0;
@@ -75,6 +76,14 @@ const Hero = () => {
           {' '}Your intelligent companion for the digital age.
         </p>
 
+        <div className="inline-flex items-center justify-center gap-2 sm:gap-3 mb-8 px-4 sm:px-6 py-3 rounded-2xl bg-gradient-to-r from-electric-cyan/15 via-neon-purple/15 to-neon-green/10 border border-electric-cyan/40 shadow-[0_0_35px_rgba(0,229,255,0.2)] backdrop-blur-md">
+          <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-electric-cyan animate-pulse" />
+          <p className="text-sm sm:text-base md:text-lg font-semibold text-white tracking-wide">
+            Free AI coding assistant (no login required)
+          </p>
+          <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-neon-purple animate-pulse" />
+        </div>
+
         <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-10 sm:mb-12">
           <button
             onClick={handleLocalMode}
@@ -88,43 +97,41 @@ const Hero = () => {
             <div className="absolute inset-0 bg-gradient-to-r from-electric-cyan/0 via-white/20 to-electric-cyan/0 translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-700" />
           </button>
 
-          {!loading && (
-            <div className="flex gap-3 w-full sm:w-auto">
-              {isAuthenticated ? (
+          <div className="flex gap-3 w-full sm:w-auto">
+            {canOpenSession ? (
+              <button
+                onClick={handleOpenLexaChat}
+                className="flex-1 min-w-0 px-6 sm:px-8 py-3.5 sm:py-4 rounded-2xl bg-card-bg/50 backdrop-blur-sm border border-electric-cyan/40 text-electric-cyan font-semibold text-base sm:text-lg hover:border-electric-cyan/70 transition-all duration-300 hover:scale-105 active:scale-95 group"
+              >
+                <span className="flex items-center justify-center gap-2">
+                  <Lock className="w-5 h-5 group-hover:scale-110 transition-transform" />
+                  Open LexaChat
+                </span>
+              </button>
+            ) : (
+              <>
                 <button
-                  onClick={handleOpenLexaChat}
-                  className="flex-1 min-w-0 px-6 sm:px-8 py-3.5 sm:py-4 rounded-2xl bg-card-bg/50 backdrop-blur-sm border border-electric-cyan/40 text-electric-cyan font-semibold text-base sm:text-lg hover:border-electric-cyan/70 transition-all duration-300 hover:scale-105 active:scale-95 group"
+                  onClick={handleLogin}
+                  className="flex-1 min-w-0 px-4 sm:px-8 py-3.5 sm:py-4 rounded-2xl bg-card-bg/50 backdrop-blur-sm border border-gray-800 text-gray-300 font-semibold text-base sm:text-lg hover:border-electric-cyan/50 hover:text-electric-cyan transition-all duration-300 hover:scale-105 active:scale-95 group"
                 >
                   <span className="flex items-center justify-center gap-2">
                     <Lock className="w-5 h-5 group-hover:scale-110 transition-transform" />
-                    Open LexaChat
+                    Login
                   </span>
                 </button>
-              ) : (
-                <>
-                  <button
-                    onClick={handleLogin}
-                    className="flex-1 min-w-0 px-4 sm:px-8 py-3.5 sm:py-4 rounded-2xl bg-card-bg/50 backdrop-blur-sm border border-gray-800 text-gray-300 font-semibold text-base sm:text-lg hover:border-electric-cyan/50 hover:text-electric-cyan transition-all duration-300 hover:scale-105 active:scale-95 group"
-                  >
-                    <span className="flex items-center justify-center gap-2">
-                      <Lock className="w-5 h-5 group-hover:scale-110 transition-transform" />
-                      Login
-                    </span>
-                  </button>
 
-                  <button
-                    onClick={handleSignup}
-                    className="flex-1 min-w-0 px-4 sm:px-8 py-3.5 sm:py-4 rounded-2xl bg-gradient-to-r from-neon-purple/20 to-neon-purple/5 backdrop-blur-sm border border-neon-purple/30 text-neon-purple font-semibold text-base sm:text-lg hover:shadow-[0_0_30px_rgba(139,92,246,0.3)] transition-all duration-300 hover:scale-105 active:scale-95 group"
-                  >
-                    <span className="flex items-center justify-center gap-2">
-                      <Sparkles className="w-5 h-5 group-hover:rotate-12 transition-transform" />
-                      Sign Up
-                    </span>
-                  </button>
-                </>
-              )}
-            </div>
-          )}
+                <button
+                  onClick={handleSignup}
+                  className="flex-1 min-w-0 px-4 sm:px-8 py-3.5 sm:py-4 rounded-2xl bg-gradient-to-r from-neon-purple/20 to-neon-purple/5 backdrop-blur-sm border border-neon-purple/30 text-neon-purple font-semibold text-base sm:text-lg hover:shadow-[0_0_30px_rgba(139,92,246,0.3)] transition-all duration-300 hover:scale-105 active:scale-95 group"
+                >
+                  <span className="flex items-center justify-center gap-2">
+                    <Sparkles className="w-5 h-5 group-hover:rotate-12 transition-transform" />
+                    Sign Up
+                  </span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-8 text-sm text-gray-500">

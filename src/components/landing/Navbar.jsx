@@ -20,7 +20,8 @@ import {
 
 const Navbar = ({ onOpenSupport }) => {
   const navigate = useNavigate();
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, hasStoredToken, logout } = useAuth();
+  const canOpenSession = isAuthenticated || hasStoredToken;
   
   const [isOpen, setIsOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
@@ -173,7 +174,7 @@ const Navbar = ({ onOpenSupport }) => {
          
           {/* Desktop Auth Buttons */}
           <div className="hidden lg:flex items-center gap-3">
-            {isAuthenticated ? (
+            {canOpenSession ? (
               <div className="relative">
                 <button
                   onClick={handleOpenLexaChat}
@@ -332,7 +333,7 @@ const Navbar = ({ onOpenSupport }) => {
 
             {/* Mobile Auth Section */}
             <div className="mt-4 pt-4 border-t border-gray-800">
-              {isAuthenticated ? (
+              {canOpenSession ? (
                 <div className="space-y-3">
                   <div className="px-4 py-3 bg-card-bg/30 rounded-xl">
                     <p className="text-sm font-medium text-white">{user?.name}</p>

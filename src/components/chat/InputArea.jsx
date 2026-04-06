@@ -51,10 +51,19 @@ const InputArea = ({
   const [isDragActive, setIsDragActive] = useState(false);
   const [attachmentFeedback, setAttachmentFeedback] = useState(null);
   const [editContext, setEditContext] = useState(null);
+  const [isMobileViewport, setIsMobileViewport] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return window.innerWidth < 768;
+  });
   const fileInputRef = useRef(null);
   const textAreaRef = useRef(null);
   const emojiPickerRef = useRef(null);
   const feedbackTimeoutRef = useRef(null);
+  const isMobileLikeDevice = () => {
+    if (typeof window === 'undefined') return false;
+    const isCoarsePointer = window.matchMedia?.('(pointer: coarse)')?.matches;
+    return Boolean(isCoarsePointer) || window.innerWidth < 768;
+  };
 
   const readFileAsDataUrl = (file) =>
     new Promise((resolve, reject) => {
@@ -182,6 +191,9 @@ const InputArea = ({
       setAttachmentFeedback(null);
       setEditContext(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
+      requestAnimationFrame(() => {
+        if (textAreaRef.current && !isMobileLikeDevice()) textAreaRef.current.focus();
+      });
     }
   };
 
@@ -207,6 +219,19 @@ const InputArea = ({
     window.addEventListener('examplePrompt', handleExamplePrompt);
     return () => window.removeEventListener('examplePrompt', handleExamplePrompt);
   }, [onSendMessage]);
+
+  useEffect(() => {
+    if (!disabled && !isLoading && textAreaRef.current && !isMobileLikeDevice()) {
+      textAreaRef.current.focus();
+    }
+  }, [disabled, isLoading]);
+
+  useEffect(() => {
+    const el = textAreaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 104)}px`;
+  }, [input]);
 
   useEffect(() => {
     const handleEditPrompt = (event) => {
@@ -242,6 +267,14 @@ const InputArea = ({
 
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleResize = () => setIsMobileViewport(window.innerWidth < 768);
+    handleResize();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
   }, []);
 
   const handleAttachmentClick = () => {
@@ -316,9 +349,16 @@ const InputArea = ({
   };
 
   const totalAttachmentBytes = attachments.reduce((sum, file) => sum + (file.size || 0), 0);
+  const shouldPinToBottom = isSessionMode && isMobileViewport;
 
   return (
-    <div className="sticky bottom-0 z-20 bg-transparent border-transparent px-2 sm:px-3 pb-[calc(env(safe-area-inset-bottom)+4px)] animate-soft-rise">
+    <div
+      className={`bg-transparent border-transparent px-2 sm:px-3 animate-soft-rise shrink-0 ${
+        shouldPinToBottom
+          ? 'fixed bottom-0 left-0 right-0 z-40 pb-[calc(max(env(safe-area-inset-bottom),0.5rem)+0.35rem)]'
+          : 'sticky bottom-0 z-20 pb-2 sm:pb-[calc(max(env(safe-area-inset-bottom),0.35rem)+0.25rem)]'
+      }`}
+    >
       <div className="max-w-[920px] mx-auto">
   
         <form
@@ -327,9 +367,9 @@ const InputArea = ({
           onDragEnter={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          className={`relative rounded-[26px] border backdrop-blur-xl px-2.5 py-2 sm:px-3 sm:py-2.5 shadow-[0_18px_45px_-30px_rgba(0,229,255,0.55)] transition-all duration-200 ${
+          className={`lexa-composer-shell relative rounded-[26px] border backdrop-blur-xl px-2.5 py-2 sm:px-3 sm:py-2.5 shadow-[0_18px_45px_-30px_rgba(0,229,255,0.55)] transition-all duration-200 ${
             isDragActive
-              ? 'border-electric-cyan/60 bg-card-bg/95'
+              ? 'border-electric-cyan/60 bg-card-bg/95 ring-2 ring-electric-cyan/30'
               : 'border-white/15 bg-card-bg/85'
           }`}
         >
@@ -392,7 +432,7 @@ const InputArea = ({
                 {attachments.map((file) => (
                   <div
                     key={file.id}
-                    className="min-w-[180px] max-w-[220px] flex items-center gap-2 rounded-xl border border-white/10 bg-card-bg/80 px-2 py-2"
+                    className="min-w-[140px] sm:min-w-[180px] max-w-[180px] sm:max-w-[220px] flex items-center gap-2 rounded-xl border border-white/10 bg-card-bg/80 px-2 py-2"
                   >
                     {file.category === 'image' && file.dataUrl ? (
                       <img
@@ -431,7 +471,7 @@ const InputArea = ({
           {showEmojiPicker && (
             <div
               ref={emojiPickerRef}
-              className="mb-2 w-fit rounded-xl border border-electric-cyan/20 bg-card-bg/95 p-2 backdrop-blur-sm"
+              className="mb-2 w-fit max-w-[260px] sm:max-w-none rounded-xl border border-electric-cyan/20 bg-card-bg/95 p-2 backdrop-blur-sm"
             >
               <div className="grid grid-cols-4 gap-1.5">
                 {QUICK_EMOJIS.map((emoji) => (
@@ -453,13 +493,13 @@ const InputArea = ({
               type="button"
               onClick={handleAttachmentClick}
               disabled={disabled || isLoading}
-              className="h-10 w-10 sm:h-11 sm:w-11 rounded-full bg-secondary-bg/90 border border-white/15 hover:border-electric-cyan/40 transition-colors grid place-items-center flex-shrink-0 disabled:opacity-50"
+              className="h-9 w-9 sm:h-10 sm:w-10 md:h-11 md:w-11 rounded-full bg-secondary-bg/90 border border-white/15 hover:border-electric-cyan/40 transition-colors grid place-items-center flex-shrink-0 disabled:opacity-50"
               title="Attach file"
             >
               {isProcessingFiles ? (
-                <Loader2 className="w-4 h-4 sm:w-5 sm:h-5 text-gray-300 animate-spin" />
+                <Loader2 className="w-4 h-4 md:w-5 md:h-5 text-gray-300 animate-spin" />
               ) : (
-                <Paperclip className="w-4 h-4 sm:w-5 sm:h-5 text-gray-300" />
+                <Paperclip className="w-4 h-4 md:w-5 md:h-5 text-gray-300" />
               )}
             </button>
 
@@ -471,22 +511,22 @@ const InputArea = ({
                 onPaste={handlePaste}
                 onKeyDown={handleKeyPress}
                 placeholder="Message LexaChat..."
-                className="w-full border border-white/15 text-gray-100 placeholder-gray-400 focus:outline-none focus:border-electric-cyan/60 focus:ring-2 focus:ring-electric-cyan/20 resize-none transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed text-sm md:text-base bg-secondary-bg/90 rounded-[22px] py-2.5 sm:py-3 px-4 pr-14 sm:pr-16 min-h-[44px] max-h-[104px]"
+                className="w-full border border-white/15 text-gray-100 placeholder-gray-400 focus:outline-none focus:border-electric-cyan/60 focus:ring-2 focus:ring-electric-cyan/20 resize-none transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed text-sm md:text-base bg-secondary-bg/90 rounded-[22px] py-2.5 sm:py-3 px-4 pr-16 sm:pr-20 min-h-[44px] max-h-[104px]"
                 rows="1"
                 disabled={isLoading || disabled}
-                style={{ minHeight: '44px', maxHeight: '104px' }}
+                style={{ minHeight: '44px', maxHeight: '104px', overflowY: 'auto' }}
               />
 
               <button
                 type="submit"
                 disabled={isLoading || (!input.trim() && attachments.length === 0) || disabled}
-                className="absolute right-1.5 sm:right-2 bottom-1.5 sm:bottom-2 rounded-full p-2 sm:p-2.5 bg-gradient-to-r from-electric-cyan to-neon-purple hover:from-electric-cyan/90 hover:to-neon-purple/90 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-300 active:scale-95 shadow-lg"
+                className="absolute right-1.5 sm:right-2 bottom-2 flex items-center justify-center h-11 w-11 sm:h-12 sm:w-12 rounded-full bg-gradient-to-r from-electric-cyan to-neon-purple hover:from-electric-cyan/90 hover:to-neon-purple/90 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-300 active:scale-95 shadow-lg shadow-electric-cyan/25"
                 title="Send message"
               >
                 {isLoading ? (
-                  <div className="w-5 h-5 md:w-6 md:h-6 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                 ) : (
-                  <Send className="w-5 h-5 md:w-6 md:h-6 text-white" />
+                  <Send className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
                 )}
               </button>
             </div>
@@ -494,15 +534,15 @@ const InputArea = ({
             <button
               type="button"
               onClick={() => setShowEmojiPicker((prev) => !prev)}
-              className="h-10 w-10 sm:h-11 sm:w-11 rounded-full bg-secondary-bg/90 border border-white/15 hover:border-electric-cyan/40 transition-colors grid place-items-center flex-shrink-0"
+              className="h-9 w-9 sm:h-10 sm:w-10 md:h-11 md:w-11 rounded-full bg-secondary-bg/90 border border-white/15 hover:border-electric-cyan/40 transition-colors grid place-items-center flex-shrink-0"
               title="Emoji"
             >
-              <Smile className="w-4 h-4 sm:w-5 sm:h-5 text-gray-300" />
+              <Smile className="w-4 h-4 md:w-5 md:h-5 text-gray-300" />
             </button>
           </div>
 
           <div className="mt-2 flex items-center justify-between gap-2 text-[11px] sm:text-xs text-gray-500 px-1">
-            <span className="truncate">
+            <span className="truncate pr-2">
               {isDragActive ? 'Drop files to attach' : 'Enter to send • Shift+Enter for new line • Paste files to attach'}
             </span>
             <span className="whitespace-nowrap">{isSessionMode ? 'Cloud sync on' : 'Local mode'}</span>

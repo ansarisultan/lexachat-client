@@ -54,7 +54,7 @@ const ResetPassword = () => {
         localStorage.setItem('token', authToken);
         apiService.setToken(authToken);
         localStorage.setItem('chatMode', 'session');
-        window.location.href = '/chat?mode=session';
+        navigate('/chat?mode=session');
         return;
       }
 

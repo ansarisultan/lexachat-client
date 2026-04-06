@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import ThemeToggle from '../common/ThemeToggle';
 import {
   Bot,
@@ -27,24 +27,38 @@ const Header = ({
     ? 'border-electric-cyan/20 bg-gradient-to-r from-primary-bg/88 via-secondary-bg/88 to-primary-bg/88 shadow-[0_12px_45px_-30px_rgba(0,229,255,0.55)]'
     : 'border-gray-800/50 bg-primary-bg/90';
 
-  useEffect(() => {
-    const applyHeaderOffset = () => {
-      const height = headerRef.current?.offsetHeight || 88;
-      document.documentElement.style.setProperty('--chat-header-offset', `${height + 40}px`);
+  useLayoutEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const node = headerRef.current;
+    if (!node) return;
+
+    const syncHeaderOffset = () => {
+      const height = Math.ceil(node.getBoundingClientRect().height);
+      root.style.setProperty('--chat-header-offset', `${height + 12}px`);
     };
 
-    applyHeaderOffset();
-    window.addEventListener('resize', applyHeaderOffset);
-    return () => window.removeEventListener('resize', applyHeaderOffset);
-  }, []);
+    syncHeaderOffset();
+
+    const observer = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(syncHeaderOffset)
+      : null;
+    observer?.observe(node);
+    window.addEventListener('resize', syncHeaderOffset);
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', syncHeaderOffset);
+    };
+  }, [sessionName, messageCount, webSearchEnabled, isSessionMode]);
 
   return (
     <div
       ref={headerRef}
-      className={`sticky top-0 z-30 py-3 px-4 md:px-6 border-b backdrop-blur-xl animate-soft-drop ${headerShellClass}`}
+      className={`lexa-header sticky top-0 z-30 py-2.5 md:py-3 px-3 sm:px-4 md:px-6 border-b backdrop-blur-xl animate-soft-drop ${headerShellClass}`}
     >
-      <div className="max-w-[2000px] mx-auto flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 md:gap-4 flex-1 min-w-0">
+      <div className="max-w-[2000px] mx-auto flex items-center justify-between gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 md:gap-4 flex-1 min-w-0">
           <button
             onClick={() => setSidebarOpen((prev) => !prev)}
             className="p-2 rounded-lg hover:bg-white/10 transition block"
@@ -53,7 +67,7 @@ const Header = ({
             <Menu size={20} className="text-electric-cyan" />
           </button>
 
-          <div className="flex items-center gap-3 md:gap-4 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 md:gap-4 min-w-0">
             <div className="relative group">
               <div className="w-10 h-10 md:w-12 md:h-12 rounded-xl bg-gradient-to-br from-electric-cyan to-neon-purple p-0.5 animate-gradient-rotate">
                 <div className="w-full h-full rounded-xl bg-card-bg/90 backdrop-blur-sm flex items-center justify-center group-hover:bg-card-bg transition-all duration-300">
@@ -67,7 +81,7 @@ const Header = ({
 
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="text-xl md:text-2xl font-bold bg-gradient-to-r from-electric-cyan via-neon-purple to-electric-cyan bg-clip-text text-transparent bg-[length:200%_auto] animate-gradient-shift">
+                <h1 className="text-lg sm:text-xl md:text-2xl font-bold bg-gradient-to-r from-electric-cyan via-neon-purple to-electric-cyan bg-clip-text text-transparent bg-[length:200%_auto] animate-gradient-shift">
                   LexaChat
                 </h1>
                 <ChevronRight className="w-4 h-4 text-gray-500 hidden md:block" />
@@ -76,10 +90,10 @@ const Header = ({
                 </span>
               </div>
 
-              <div className="flex items-center gap-2 text-xs md:text-sm text-gray-400 mt-1">
+              <div className="hidden sm:flex items-center gap-2 text-xs md:text-sm text-gray-400 mt-1">
                 <MessageSquare className="w-3 h-3 md:w-4 md:h-4 flex-shrink-0" />
                 <span className="truncate">{sessionName}</span>
-                <span className="hidden sm:inline">• {messageCount} messages</span>
+                <span>{messageCount} messages</span>
                 {isSessionMode && (
                   <span className="hidden lg:inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-electric-cyan/30 bg-electric-cyan/10 text-electric-cyan">
                     <ShieldCheck className="w-3 h-3" />
@@ -87,15 +101,19 @@ const Header = ({
                   </span>
                 )}
               </div>
+              <div className="flex sm:hidden items-center gap-1 text-[11px] text-gray-400 mt-0.5">
+                <MessageSquare className="w-3 h-3 flex-shrink-0" />
+                <span>{messageCount} msgs</span>
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 md:gap-3 flex-shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 md:gap-3 flex-shrink-0">
           <button
             type="button"
             onClick={onToggleWebSearch}
-            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 md:px-3 py-1.5 rounded-xl border transition-colors ${
               webSearchEnabled
                 ? 'border-electric-cyan/40 bg-electric-cyan/10 text-electric-cyan'
                 : 'border-white/20 bg-secondary-bg/70 text-gray-300'
@@ -108,17 +126,11 @@ const Header = ({
 
           <ThemeToggle />
 
-          <div className="md:hidden px-3 py-1.5 rounded-lg bg-card-bg/85 border border-white/15">
-            <span className="text-sm font-medium text-gray-300">
-              {messageCount}
-            </span>
-          </div>
-
           <button
             onClick={onNewChat}
             onMouseEnter={() => setIsHovering(true)}
             onMouseLeave={() => setIsHovering(false)}
-            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-electric-cyan/15 to-neon-purple/15 border border-electric-cyan/30 text-electric-cyan hover:from-electric-cyan/25 hover:to-neon-purple/25 transition-all duration-300 text-sm font-medium flex items-center gap-2 hover:shadow-[0_0_30px_rgba(0,229,255,0.2)] active:scale-95 group relative overflow-hidden"
+            className="px-2.5 sm:px-3.5 md:px-4 py-2 rounded-xl bg-gradient-to-r from-electric-cyan/15 to-neon-purple/15 border border-electric-cyan/30 text-electric-cyan hover:from-electric-cyan/25 hover:to-neon-purple/25 transition-all duration-300 text-sm font-medium flex items-center gap-1.5 sm:gap-2 hover:shadow-[0_0_30px_rgba(0,229,255,0.2)] active:scale-95 group relative overflow-hidden"
           >
             <div className="absolute inset-0 bg-gradient-to-r from-electric-cyan/0 via-electric-cyan/10 to-electric-cyan/0 translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-700" />
 

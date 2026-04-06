@@ -29,12 +29,12 @@ const SupportPopup = ({ open, onClose }) => {
             funclexa.app@gmail.com
           </a>
           <a
-            href="https://funclexa.me"
+            href="https://www.lexachat.online"
             target="_blank"
             rel="noreferrer"
             className="block rounded-xl border border-gray-700 bg-card-bg/60 px-4 py-3 text-sm text-gray-200 hover:border-neon-purple/40"
           >
-            https://funclexa.me
+            https://www.lexachat.online
           </a>
         </div>
 
@@ -101,10 +101,10 @@ const LandingPage = () => {
 
   return (
     <div className="min-h-screen bg-primary-bg overflow-x-hidden">
-      {/* Background Effects */}
+      {/* Background Theme */}
       <div className="fixed inset-0 pointer-events-none">
-        {/* Animated gradient orbs */}
-        <div className="absolute top-0 left-0 w-full h-full">
+        {/* Gradient Orbs */}
+        <div className="absolute inset-0">
           <div className="absolute top-16 left-4 sm:left-10 w-56 h-56 sm:w-96 sm:h-96 bg-electric-cyan/20 rounded-full blur-[96px] sm:blur-[128px] animate-pulse-slow" />
           <div className="absolute bottom-12 right-2 sm:right-10 w-64 h-64 sm:w-[500px] sm:h-[500px] bg-neon-purple/20 rounded-full blur-[96px] sm:blur-[128px] animate-pulse-slow delay-1000" />
           <div className="hidden sm:block absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] h-[420px] lg:w-[600px] lg:h-[600px] bg-neon-green/10 rounded-full blur-[128px] animate-pulse-slow delay-2000" />

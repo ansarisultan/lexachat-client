@@ -31,7 +31,7 @@ const FAQ = ({ onOpenSupport }) => {
     },
     {
       question: 'What AI model does LexaChat use?',
-      answer: 'LexaChat uses state-of-the-art language models optimized for conversational AI. We currently use Groq API with models like llama3-70b-8192 for the best balance of speed and intelligence.',
+      answer: 'LexaChat uses a focused Groq model stack: llama-3.3-70b-versatile for main chat, while openai/gpt-oss-120b handles coding, debugging, fallback, and deeper reasoning tasks.',
       category: 'technology'
     },
     {
