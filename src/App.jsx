@@ -1972,6 +1972,11 @@ const HomeRoute = () => {
     return <Navigate to="/chat?mode=session" replace />;
   }
 
+  // Electron desktop: skip landing page, go directly to login
+  if (isElectronDesktop) {
+    return <Navigate to="/login" replace />;
+  }
+
   return <LandingPage />;
 };
 

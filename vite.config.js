@@ -15,6 +15,7 @@ export default defineConfig(({ mode }) => {
   const preferredPort = Number(env.VITE_DEV_PORT || 5173);
 
   return {
+    base: './',
     root: clientRoot,
     plugins: [
       react(),
@@ -28,8 +29,8 @@ export default defineConfig(({ mode }) => {
           theme_color: '#00E5FF',
           background_color: '#050B14',
           display: 'standalone',
-          scope: '/',
-          start_url: '/',
+          scope: './',
+          start_url: './',
           icons: [
             {
               src: '/svg.png',

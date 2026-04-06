@@ -30,14 +30,16 @@ const getDesktopApiCandidates = () => {
     normalizeApiBase(window.desktop?.remoteApiBaseUrl) ||
     normalizeApiBase(DESKTOP_REMOTE_FALLBACK);
 
-  if (localDesktopBase) {
-    candidates.push(localDesktopBase);
-  } else {
-    candidates.push("http://127.0.0.1:5000/api");
+  // Remote backend (deployed, fully configured) is the PRIMARY for desktop.
+  // Local backend is only a fallback (useful if developer runs with .env).
+  if (remoteDesktopBase) {
+    candidates.push(remoteDesktopBase);
   }
 
-  if (remoteDesktopBase && !candidates.includes(remoteDesktopBase)) {
-    candidates.push(remoteDesktopBase);
+  if (localDesktopBase && !candidates.includes(localDesktopBase)) {
+    candidates.push(localDesktopBase);
+  } else if (!localDesktopBase && !candidates.includes("http://127.0.0.1:5000/api")) {
+    candidates.push("http://127.0.0.1:5000/api");
   }
 
   return candidates;
