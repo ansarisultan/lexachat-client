@@ -960,6 +960,7 @@ const ChatPage = () => {
   const [messages, setMessages] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isSimpleQuery, setIsSimpleQuery] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [currentSessionId, setCurrentSessionId] = useState(null);
   const [apiStatus, setApiStatus] = useState('checking');
@@ -1906,6 +1907,12 @@ const ChatPage = () => {
 
     setMessages(updatedMessages);
     saveMessages(updatedMessages);
+    // Detect if this is a simple query (llama-3.1-8b will handle it fast — no loading animation)
+    const isSimple = !hasAttachments &&
+      trimmedText.length < 200 &&
+      !/(```[\s\S]*?```|\bcode\b|\bdebug\b|\bbug\b|\berror\b|\bfunction\b|\bclass\b|\bimport\b|\bconst \b|\breact\b|\bnode\b|\bpython\b|\bjava\b|\bjavascript\b|\btypescript\b|\balgorithm\b|\brefactor\b|\boptimiz)/i.test(trimmedText) &&
+      !/(\breason\b|\banalyze\b|\bstep.by.step\b|\bcomplex\b|\bcompare\b|\bevaluate\b|\bexplain.in.detail\b)/i.test(trimmedText);
+    setIsSimpleQuery(isSimple);
     setIsLoading(true);
     setActiveEditMessageIndex(null);
 
@@ -2407,6 +2414,7 @@ const ChatPage = () => {
           apiStatus={apiStatus}
           apiModel={apiModel}
           isSessionMode={isSessionMode}
+          isSimpleQuery={isSimpleQuery}
           onEditPrompt={handleRequestEditPrompt}
           onRegenerateResponse={handleRegenerateResponse}
           onSetAiVersion={handleSetAiVersion}

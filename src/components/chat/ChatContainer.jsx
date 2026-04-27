@@ -15,6 +15,7 @@ const ChatContainer = ({
   isLoading,
   apiStatus,
   isSessionMode = false,
+  isSimpleQuery = false,
   onEditPrompt,
   onRegenerateResponse,
   onSetAiVersion
@@ -484,50 +485,29 @@ const ChatContainer = ({
         </div>
       ))}
     </div>
-        {/* Loading indicator - Responsive */}
-       {isLoading && (
-  <div className="flex mb-4 animate-fade-in">
-    <div className="max-w-[75%]">
-
-      {/* Subtle status */}
-      <div className="flex items-center gap-2 mb-2">
-        <span className="text-xs text-electric-cyan/80 font-medium">
-          FLexa is thinking
-        </span>
-      </div>
-
-      {/* Minimal bubble */}
-      <div className="
-        bg-card-bg/70
-        backdrop-blur-sm
-        rounded-xl rounded-tl-none
-        px-4 py-3
-        border border-white/10
-      ">
-        <div className="flex items-center gap-2">
-
-          {/* Typing dots */}
-          <div className="flex gap-1">
-            <span className="w-1.5 h-1.5 bg-electric-cyan rounded-full animate-pulse"></span>
-            <span className="w-1.5 h-1.5 bg-electric-cyan rounded-full animate-pulse delay-150"></span>
-            <span className="w-1.5 h-1.5 bg-electric-cyan rounded-full animate-pulse delay-300"></span>
-          </div>
-
-          <span className="text-sm text-gray-300">
-            Thinking…
-          </span>
-        </div>
-
-        {apiStatus === "mock" && (
-          <div className="mt-2 text-xs text-yellow-400/80">
-            Demo mode
+        {/* Loading indicator — skip entirely for simple/fast queries */}
+        {isLoading && !isSimpleQuery && (
+          <div className="flex mb-4 animate-fade-in px-2">
+            <div className="max-w-[75%]">
+              <div className="flex items-center gap-1.5 mb-2">
+                <div className="w-1.5 h-1.5 rounded-full bg-electric-cyan/60 animate-pulse" />
+                <span className="text-[11px] text-electric-cyan/80 font-medium tracking-wide">
+                  Lexa is thinking
+                </span>
+              </div>
+              <div className="bg-card-bg/70 backdrop-blur-sm rounded-xl rounded-tl-none px-4 py-3 border border-white/10">
+                <div className="flex items-center gap-2">
+                  <div className="flex gap-1">
+                    <span className="w-1.5 h-1.5 bg-electric-cyan rounded-full animate-bounce" style={{animationDelay:'0ms'}} />
+                    <span className="w-1.5 h-1.5 bg-electric-cyan rounded-full animate-bounce" style={{animationDelay:'150ms'}} />
+                    <span className="w-1.5 h-1.5 bg-electric-cyan rounded-full animate-bounce" style={{animationDelay:'300ms'}} />
+                  </div>
+                  <span className="text-sm text-gray-400">Working on it…</span>
+                </div>
+              </div>
+            </div>
           </div>
         )}
-      </div>
-
-    </div>
-  </div>
-)}
 
         
         {/* API Status Indicator in Chat */}
