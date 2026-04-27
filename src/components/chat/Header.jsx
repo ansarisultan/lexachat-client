@@ -8,7 +8,8 @@ import {
   Sparkles,
   ChevronRight,
   ShieldCheck,
-  Globe
+  Globe,
+  Share2
 } from 'lucide-react';
 
 const Header = ({
@@ -18,7 +19,10 @@ const Header = ({
   setSidebarOpen,
   mode = 'local',
   webSearchEnabled = true,
-  onToggleWebSearch
+  onToggleWebSearch,
+  onOpenShare,
+  isShared = false,
+  shareAccess = 'view'
 }) => {
   const [isHovering, setIsHovering] = useState(false);
   const headerRef = useRef(null);
@@ -110,6 +114,20 @@ const Header = ({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 md:gap-3 flex-shrink-0">
+          <button
+            type="button"
+            onClick={onOpenShare}
+            className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 md:px-3 py-1.5 rounded-xl border transition-colors ${
+              isShared
+                ? 'border-neon-green/40 bg-neon-green/10 text-neon-green'
+                : 'border-white/20 bg-secondary-bg/70 text-gray-300 hover:border-electric-cyan/35 hover:text-electric-cyan'
+            }`}
+            title={isShared ? `Shared chat: ${shareAccess === 'chat' ? 'Can chat' : 'View only'}` : 'Share chat'}
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span className="text-xs font-medium hidden sm:inline">{isShared ? 'Shared' : 'Share'}</span>
+          </button>
+
           <button
             type="button"
             onClick={onToggleWebSearch}

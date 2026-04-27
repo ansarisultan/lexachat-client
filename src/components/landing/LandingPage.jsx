@@ -6,6 +6,7 @@ import HowItWorks from './HowItWorks';
 import Testimonials from './Testimonials';
 import Stats from './Stats';
 import FAQ from './FAQ';
+// import DownloadSection from './DownloadSection'; // Commented out - will revisit later
 import Navbar from './Navbar';
 import Footer from './Footer';
 
@@ -149,7 +150,12 @@ const LandingPage = () => {
         <SectionReveal delay={200} sectionId="security">
           <FAQ onOpenSupport={() => setShowSupportPopup(true)} />
         </SectionReveal>
-        <SectionReveal delay={220}>
+        {/* Download section - commented out for now, will revisit later
+        <SectionReveal delay={220} sectionId="download">
+          <DownloadSection />
+        </SectionReveal>
+        */}
+        <SectionReveal delay={240}>
           <Footer />
         </SectionReveal>
       

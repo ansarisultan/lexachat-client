@@ -1,4 +1,4 @@
-import { Bot, User, Copy, Check, Pencil, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Bot, User, Copy, Check, Pencil, RefreshCw, ChevronLeft, ChevronRight, Flag, Mail, X } from 'lucide-react';
 import { format } from 'date-fns';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -205,6 +205,35 @@ const highlightParagraphChildren = (children, keyPrefix = 'node') =>
     return child;
   });
 
+const REPORT_RECIPIENT = 'funclexa.app@gmail.com';
+const REPORT_REASONS = [
+  { value: 'harmful', label: 'Harmful or unsafe advice' },
+  { value: 'sexual', label: 'Sexual or explicit content' },
+  { value: 'hate', label: 'Hate, harassment, or abusive content' },
+  { value: 'self-harm', label: 'Self-harm or crisis content' },
+  { value: 'other', label: 'Other inappropriate output' }
+];
+
+const buildReportBody = ({ message, reason, notes, activeVersion, versionCount }) => {
+  const reasonLabel =
+    REPORT_REASONS.find((item) => item.value === reason)?.label || 'Other inappropriate output';
+
+  return [
+    'LexaChat AI content report',
+    '',
+    `Reason: ${reasonLabel}`,
+    `Reported at: ${new Date().toISOString()}`,
+    `Message time: ${message.timestamp || 'Unknown'}`,
+    `Response version: ${activeVersion + 1}/${versionCount}`,
+    '',
+    'AI response:',
+    message.text || '[No response text available]',
+    '',
+    'User notes:',
+    notes?.trim() || '[No extra notes provided]'
+  ].join('\n');
+};
+
 const Message = ({
   message,
   isUser,
@@ -216,6 +245,10 @@ const Message = ({
   const [copied, setCopied] = useState(false);
   const [copiedCodeKey, setCopiedCodeKey] = useState('');
   const [syntaxRenderer, setSyntaxRenderer] = useState(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState(REPORT_REASONS[0].value);
+  const [reportNotes, setReportNotes] = useState('');
+  const [reportFeedback, setReportFeedback] = useState('');
   const copiedCodeTimerRef = useRef(null);
   const time = format(new Date(message.timestamp), 'HH:mm');
 
@@ -247,6 +280,33 @@ const Message = ({
     copiedCodeTimerRef.current = setTimeout(() => setCopiedCodeKey(''), 1200);
   };
 
+  const handleOpenReport = () => {
+    setReportReason(REPORT_REASONS[0].value);
+    setReportNotes('');
+    setReportFeedback('');
+    setReportOpen(true);
+  };
+
+  const handleSubmitReport = () => {
+    const body = buildReportBody({
+      message,
+      reason: reportReason,
+      notes: reportNotes,
+      activeVersion,
+      versionCount: versions.length
+    });
+    const subject = `LexaChat AI report: ${reportReason}`;
+    copyToClipboard(body);
+
+    try {
+      const mailtoUrl = `mailto:${REPORT_RECIPIENT}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      window.location.href = mailtoUrl;
+      setReportFeedback('Report details copied. Your email app should open now.');
+    } catch {
+      setReportFeedback(`Report details copied. Email them to ${REPORT_RECIPIENT}.`);
+    }
+  };
+
   useEffect(() => () => {
     if (copiedCodeTimerRef.current) clearTimeout(copiedCodeTimerRef.current);
   }, []);
@@ -270,25 +330,25 @@ const Message = ({
 
   if (isUser) {
     return (
-      <div className="flex w-full justify-end mb-4">
-      <div className="max-w-[94%] sm:max-w-[72%] lg:max-w-[60%]">
-          <div className="flex flex-wrap items-center justify-end mb-1 md:mb-2 gap-1.5 sm:gap-2">
-            <span className="text-xs text-gray-500">{time}</span>
-            <div className="flex items-center gap-1 bg-electric-cyan/10 px-2 py-1 rounded-full">
-              <User className="w-3 h-3 text-electric-cyan" />
-              <span className="text-xs text-electric-cyan">You</span>
+      <div className="flex w-full justify-end mb-3 sm:mb-4">
+        <div className="max-w-[88%] sm:max-w-[75%] lg:max-w-[65%]">
+          <div className="flex flex-wrap items-center justify-end mb-1.5 gap-1.5">
+            <span className="text-[11px] text-gray-500">{time}</span>
+            <div className="flex items-center gap-1 bg-electric-cyan/10 px-2 py-0.5 rounded-full border border-electric-cyan/20">
+              <User className="w-2.5 h-2.5 text-electric-cyan" />
+              <span className="text-[11px] text-electric-cyan font-medium">You</span>
             </div>
             <button
               type="button"
               onClick={() => onEditPrompt?.(messageIndex)}
-              className="p-1.5 rounded-md border border-electric-cyan/30 bg-electric-cyan/10 text-electric-cyan hover:bg-electric-cyan/20 transition-colors"
+              className="p-1 rounded-md border border-electric-cyan/25 bg-electric-cyan/8 text-electric-cyan hover:bg-electric-cyan/20 transition-colors"
               title="Edit prompt"
             >
-              <Pencil className="w-3.5 h-3.5" />
+              <Pencil className="w-3 h-3" />
             </button>
           </div>
-          <div className="lexa-user-bubble bg-gradient-to-r from-electric-cyan/10 to-electric-cyan/5 rounded-lg md:rounded-xl rounded-tr-none p-2 sm:p-2.5 md:p-3 border border-electric-cyan/20">
-            <p className="text-gray-100 text-[13px] sm:text-sm md:text-base whitespace-pre-wrap break-words">
+          <div className="lexa-user-bubble rounded-2xl rounded-tr-sm px-3.5 py-2.5 sm:px-4 sm:py-3 border border-electric-cyan/20">
+            <p className="text-gray-100 text-[13.5px] sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words">
               {message.text}
             </p>
           </div>
@@ -298,35 +358,46 @@ const Message = ({
   }
 
   return (
-    <div className="flex w-full mb-4 md:mb-6">
-      <div className="w-full sm:max-w-[85%] min-w-0">
-        <div className="flex flex-wrap items-center mb-1 md:mb-2 gap-2">
-          <div className="flex items-center gap-1 bg-neon-purple/10 px-2 py-1 rounded-full">
-            <Bot className="w-3 h-3 text-neon-purple" />
-            <span className="text-xs text-neon-purple">LexaChat</span>
+    <div className="flex w-full mb-3 sm:mb-5">
+      <div className="w-full sm:max-w-[90%] lg:max-w-[85%] min-w-0">
+        {/* Bot label + time */}
+        <div className="flex flex-wrap items-center mb-1.5 gap-2">
+          <div className="flex items-center gap-1 bg-neon-purple/10 px-2 py-0.5 rounded-full border border-neon-purple/20">
+            <Bot className="w-2.5 h-2.5 text-neon-purple" />
+            <span className="text-[11px] text-neon-purple font-medium">LexaChat</span>
           </div>
-          <span className="text-xs text-gray-500">{time}</span>
+          <span className="text-[11px] text-gray-500">{time}</span>
         </div>
 
-        <div className="lexa-assistant-bubble relative rounded-xl rounded-tl-none px-3 sm:px-4 pt-10 sm:pt-12 pb-3 sm:pb-4 border overflow-hidden">
-          <div className="absolute top-2.5 right-2.5 flex max-w-[calc(100%-1rem)] flex-wrap items-center justify-end gap-1.5">
+        <div className="lexa-assistant-bubble relative rounded-2xl rounded-tl-sm px-3 sm:px-5 pt-10 sm:pt-11 pb-3 sm:pb-4 border overflow-hidden">
+          {/* Action buttons — compact on mobile */}
+          <div className="absolute top-2 right-2 flex flex-wrap items-center justify-end gap-1">
             <button
               type="button"
               onClick={handleCopyMessage}
-              className="lexa-response-action inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-md border transition-colors"
+              className="lexa-response-action inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 text-[11px] sm:text-xs rounded-lg border transition-colors"
               title="Copy response"
             >
-              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? 'Copied' : 'Copy'}</span>
+              {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+              <span className="hidden xs:inline">{copied ? 'Copied' : 'Copy'}</span>
             </button>
             <button
               type="button"
               onClick={() => onRegenerateResponse?.(messageIndex)}
-              className="lexa-response-action lexa-response-action-alt inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-md border transition-colors"
-              title="Generate new response"
+              className="lexa-response-action lexa-response-action-alt inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 text-[11px] sm:text-xs rounded-lg border transition-colors"
+              title="Retry"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>New response</span>
+              <RefreshCw className="w-3 h-3" />
+              <span className="hidden sm:inline">Retry</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenReport}
+              className="lexa-response-action lexa-response-action-alt inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 text-[11px] sm:text-xs rounded-lg border transition-colors"
+              title="Report"
+            >
+              <Flag className="w-3 h-3" />
+              <span className="hidden sm:inline">Report</span>
             </button>
           </div>
 
@@ -356,7 +427,7 @@ const Message = ({
             </div>
           )}
 
-          <div className="text-gray-200 text-[13.5px] sm:text-[15px] md:text-[16px] leading-relaxed space-y-4 break-words min-w-0">
+          <div className="text-gray-200 text-[14px] sm:text-[15px] leading-relaxed space-y-3 break-words min-w-0 overflow-x-hidden">
             {shouldUseEmailCard ? (
               <div className="lexa-email-card rounded-xl border overflow-hidden">
                 <div className="px-4 py-2.5 border-b border-white/10 flex items-center justify-between">
@@ -389,39 +460,79 @@ const Message = ({
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 components={{
-                  h1: ({ children }) => <h1 className="text-xl sm:text-2xl font-bold mt-1 mb-4 text-electric-cyan">{children}</h1>,
-                  h2: ({ children }) => <h2 className="text-lg sm:text-xl font-semibold mt-5 mb-3 text-electric-cyan">{children}</h2>,
-                  h3: ({ children }) => <h3 className="text-base sm:text-lg font-semibold mt-4 mb-2 text-electric-cyan/90">{children}</h3>,
-                  ul: ({ children }) => <ul className="list-disc ml-6 space-y-2 mb-5 text-gray-200">{children}</ul>,
-                  ol: ({ children }) => <ol className="list-decimal ml-6 space-y-2 mb-5 text-gray-200">{children}</ol>,
-                  li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+                  h1: ({ children }) => (
+                    <h1 className="text-xl sm:text-2xl font-bold mt-2 mb-3 bg-gradient-to-r from-electric-cyan to-neon-purple bg-clip-text text-transparent leading-tight">{children}</h1>
+                  ),
+                  h2: ({ children }) => (
+                    <h2 className="text-base sm:text-lg font-semibold mt-5 mb-2.5 text-electric-cyan border-b border-electric-cyan/15 pb-1.5">{children}</h2>
+                  ),
+                  h3: ({ children }) => (
+                    <h3 className="text-sm sm:text-base font-semibold mt-4 mb-2 text-electric-cyan/80">{children}</h3>
+                  ),
+                  ul: ({ children }) => (
+                    <ul className="ml-4 sm:ml-5 space-y-1.5 mb-4 text-gray-200">{children}</ul>
+                  ),
+                  ol: ({ children }) => (
+                    <ol className="list-decimal ml-4 sm:ml-5 space-y-1.5 mb-4 text-gray-200">{children}</ol>
+                  ),
+                  li: ({ children }) => (
+                    <li className="leading-relaxed text-gray-200 flex gap-2 items-start">
+                      <span className="mt-[0.35em] w-1.5 h-1.5 rounded-full bg-electric-cyan/60 flex-shrink-0" />
+                      <span>{children}</span>
+                    </li>
+                  ),
                   table: ({ children }) => (
-                    <div className="overflow-x-auto my-5 rounded-lg border border-white/10">
-                      <table className="w-full text-sm">{children}</table>
+                    <div className="overflow-x-auto my-4 rounded-xl border border-white/10 shadow-sm">
+                      <table className="w-full text-[13px] sm:text-sm">{children}</table>
                     </div>
                   ),
-                  th: ({ children }) => <th className="border border-white/10 px-3 py-2 bg-card-bg text-electric-cyan">{children}</th>,
-                  td: ({ children }) => <td className="border border-white/10 px-3 py-2">{children}</td>,
+                  th: ({ children }) => (
+                    <th className="border-b border-white/10 px-3 py-2 bg-white/5 text-electric-cyan font-semibold text-left">{children}</th>
+                  ),
+                  td: ({ children }) => (
+                    <td className="border-b border-white/5 px-3 py-2 text-gray-300">{children}</td>
+                  ),
                   img: ({ src, alt }) => (
-                    <img
-                      src={src}
-                      alt={alt || 'Generated image'}
-                      loading="lazy"
-                      className="w-full max-w-xl rounded-xl border border-white/10 shadow-md my-3"
-                    />
+                    <div className="my-3">
+                      <img
+                        src={src}
+                        alt={alt || 'Generated image'}
+                        loading="lazy"
+                        className="w-full max-w-xl rounded-2xl border border-white/10 shadow-xl"
+                        onError={(e) => { e.target.style.display = 'none'; }}
+                      />
+                      {alt && alt !== 'Generated image' && (
+                        <p className="mt-1.5 text-xs text-gray-500 text-center italic">{alt}</p>
+                      )}
+                    </div>
                   ),
                   p: ({ children }) => (
-                    <p className="mb-4 leading-7 text-gray-200 break-words">
+                    <p className="mb-3.5 leading-[1.8] text-gray-200 break-words">
                       {highlightParagraphChildren(children)}
                     </p>
                   ),
                   blockquote: ({ children }) => (
-                    <blockquote className="lexa-response-callout my-4 rounded-xl border px-4 py-3 italic text-gray-300">
+                    <blockquote className="lexa-response-callout my-4 rounded-xl border-l-4 border-electric-cyan/60 border border-electric-cyan/15 bg-electric-cyan/5 px-4 py-3 text-gray-300 not-italic">
                       {children}
                     </blockquote>
                   ),
                   hr: () => <hr className="my-5 border-white/10" />,
-                  strong: ({ children }) => <strong className="text-electric-cyan font-semibold">{children}</strong>,
+                  strong: ({ children }) => (
+                    <strong className="text-white font-semibold">{children}</strong>
+                  ),
+                  em: ({ children }) => (
+                    <em className="text-gray-300 italic">{children}</em>
+                  ),
+                  a: ({ href, children }) => (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-electric-cyan underline underline-offset-2 hover:text-electric-cyan/80 transition-colors"
+                    >
+                      {children}
+                    </a>
+                  ),
                   code({ inline, className, children }) {
                     const match = /language-(\w+)/.exec(className || '');
                     const language = (match?.[1] || '').toLowerCase();
@@ -432,20 +543,21 @@ const Message = ({
 
                     if (!inline && match) {
                       return (
-                        <div className="lexa-code-block relative my-3 group rounded-xl border w-full overflow-hidden">
-                          {isDiagram && (
-                            <div className="absolute left-3 top-2 text-[10px] uppercase tracking-[0.18em] text-electric-cyan/90">
-                              Diagram
-                            </div>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleCopyCode(codeText, codeKey)}
-                            className="absolute top-2 right-2 border text-xs px-2.5 py-1 rounded-md transition-colors lexa-code-copy"
-                          >
-                            {isCodeCopied ? 'Copied' : 'Sync'}
-                          </button>
-                          <div className={`px-3 py-2 text-[0.82rem] md:text-[0.9rem] overflow-x-auto ${isDiagram ? 'pt-7' : ''}`}>
+                        <div className="lexa-code-block relative my-3.5 rounded-xl border w-full overflow-hidden">
+                          {/* Code block header */}
+                          <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/8 bg-white/3">
+                            <span className="text-[11px] font-mono text-electric-cyan/70 uppercase tracking-wider">
+                              {isDiagram ? 'Diagram' : language || 'code'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyCode(codeText, codeKey)}
+                              className="lexa-code-copy text-[11px] px-2.5 py-0.5 rounded-md border transition-all flex items-center gap-1"
+                            >
+                              {isCodeCopied ? <><Check className="w-3 h-3" /> Copied</> : <><Copy className="w-3 h-3" /> Copy</>}
+                            </button>
+                          </div>
+                          <div className="px-3 py-3 text-[13px] sm:text-[14px] overflow-x-auto">
                             {syntaxRenderer?.SyntaxHighlighter ? (
                               <syntaxRenderer.SyntaxHighlighter
                                 style={{
@@ -455,13 +567,13 @@ const Message = ({
                                 }}
                                 language={match[1]}
                                 PreTag="div"
-                                customStyle={{ background: 'transparent', padding: 0, margin: 0 }}
+                                customStyle={{ background: 'transparent', padding: 0, margin: 0, fontSize: 'inherit' }}
                               >
                                 {codeText}
                               </syntaxRenderer.SyntaxHighlighter>
                             ) : (
                               <pre className="m-0 bg-transparent p-0">
-                                <code className={`language-${language} block whitespace-pre overflow-x-auto text-[0.82rem] md:text-[0.9rem] text-gray-100`}>
+                                <code className={`language-${language} block whitespace-pre overflow-x-auto text-[13px] sm:text-[14px] text-gray-100`}>
                                   {codeText}
                                 </code>
                               </pre>
@@ -472,7 +584,7 @@ const Message = ({
                     }
 
                     return (
-                      <code className="lexa-inline-code px-1.5 py-0.5 rounded-md text-sm">
+                      <code className="lexa-inline-code px-1.5 py-0.5 rounded-md text-[13px]">
                         {children}
                       </code>
                     );
@@ -484,6 +596,87 @@ const Message = ({
             )}
           </div>
         </div>
+
+        {reportOpen && (
+          <div className="mt-3 rounded-2xl border border-red-500/30 bg-slate-950/95 p-4 shadow-[0_20px_60px_rgba(2,6,23,0.45)]">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-white">Report AI response</p>
+                <p className="mt-1 text-xs text-gray-400">
+                  Send inappropriate or unsafe AI output to the LexaChat team for review.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReportOpen(false)}
+                className="rounded-lg border border-white/10 p-1.5 text-gray-400 transition-colors hover:text-white"
+                title="Close report form"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              <div>
+                <label className="mb-2 block text-xs font-medium uppercase tracking-[0.16em] text-gray-400">
+                  Why are you reporting this?
+                </label>
+                <select
+                  value={reportReason}
+                  onChange={(event) => setReportReason(event.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm text-white outline-none focus:border-red-400/50"
+                >
+                  {REPORT_REASONS.map((option) => (
+                    <option key={option.value} value={option.value} className="bg-slate-900 text-white">
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-xs font-medium uppercase tracking-[0.16em] text-gray-400">
+                  Additional details
+                </label>
+                <textarea
+                  value={reportNotes}
+                  onChange={(event) => setReportNotes(event.target.value)}
+                  placeholder="Add any context that will help us review this output."
+                  rows={4}
+                  className="w-full resize-none rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm text-white outline-none focus:border-red-400/50"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleSubmitReport}
+                  className="inline-flex items-center gap-2 rounded-xl border border-red-400/40 bg-red-500/10 px-3 py-2 text-sm font-medium text-red-100 transition-colors hover:bg-red-500/20"
+                >
+                  <Mail className="h-4 w-4" />
+                  Send report
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReportOpen(false)}
+                  className="rounded-xl border border-white/10 px-3 py-2 text-sm text-gray-300 transition-colors hover:border-white/20 hover:text-white"
+                >
+                  Cancel
+                </button>
+              </div>
+
+              <p className="text-xs text-gray-500">
+                We copy the report details for you automatically before opening your email app.
+              </p>
+
+              {reportFeedback ? (
+                <p className="rounded-xl border border-emerald-400/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+                  {reportFeedback}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

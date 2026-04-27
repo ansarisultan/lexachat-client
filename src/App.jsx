@@ -18,7 +18,7 @@ import ProtectedRoute from './components/auth/ProtectedRoute';
 import { isElectronDesktopRuntime } from './utils/runtime';
 import { safeLocalStorageGet, safeLocalStorageSet } from './utils/safeStorage';
 import { persistTheme, readStoredTheme } from './utils/theme';
-import { Check, Github, Globe, Link2, Linkedin, Plus, Settings2, Sparkles, UserRound, X } from 'lucide-react';
+import { Check, Copy, Eye, Github, Globe, KeyRound, Link2, Linkedin, Lock, Plus, Settings2, Share2, Sparkles, UserRound, X } from 'lucide-react';
 
 const API_CONFIG = {
   MODEL: 'llama-3.3-70b-versatile'
@@ -30,6 +30,7 @@ const createSessionId = () =>
   `s-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const USER_CACHE_KEY = 'lexachat-user-cache';
+const SHARE_OWNER_STORAGE_KEY = 'lexachat-share-owner-keys';
 let pdfRuntimeLoader = null;
 
 const loadPdfRuntime = async () => {
@@ -58,6 +59,46 @@ const readCachedUserKey = () => {
   }
 };
 
+const readShareOwnerKeys = () => {
+  try {
+    const raw = safeLocalStorageGet(SHARE_OWNER_STORAGE_KEY, '{}');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+const normalizeShareSecretKey = (value = '') => {
+  const raw = String(value).trim().toUpperCase();
+  const compact = raw.replace(/[^A-Z0-9]/g, '');
+
+  if (compact.length === 6) {
+    return `LC-${compact.slice(0, 3)}-${compact.slice(3)}`;
+  }
+
+  if (compact.startsWith('LC') && compact.length === 8) {
+    const body = compact.slice(2);
+    return `LC-${body.slice(0, 3)}-${body.slice(3)}`;
+  }
+
+  return raw;
+};
+
+const getShareOwnerKey = (secretKey) => {
+  const normalizedKey = normalizeShareSecretKey(secretKey);
+  if (!normalizedKey) return '';
+  return readShareOwnerKeys()[normalizedKey] || '';
+};
+
+const rememberShareOwnerKey = (secretKey, ownerKey) => {
+  const normalizedKey = normalizeShareSecretKey(secretKey);
+  if (!normalizedKey || !ownerKey) return;
+  const ownerKeys = readShareOwnerKeys();
+  ownerKeys[normalizedKey] = ownerKey;
+  safeLocalStorageSet(SHARE_OWNER_STORAGE_KEY, JSON.stringify(ownerKeys));
+};
+
 const toServerMessageShape = (message = {}) => ({
   text: typeof message.text === 'string' ? message.text : '',
   sender: message.sender === 'user' ? 'user' : 'ai',
@@ -72,17 +113,31 @@ const detectResponseFormatHint = (text = '') => {
   if (/\b(diagram|flowchart|flow chart|mermaid|uml|sequence diagram|erd|architecture diagram|mind map)\b/.test(prompt)) {
     return 'diagram';
   }
-  // Image generation is disabled.
-  // if (isImageGenerationRequest(prompt)) {
-  //   return 'image';
-  // }
+  if (isImageGenerationRequest(prompt)) {
+    return 'image';
+  }
   return null;
 };
 
-// Image generation helpers are intentionally disabled.
-// const isImageGenerationRequest = (text = '') => { ... };
-// const extractImagePrompt = (text = '') => { ... };
-// const buildImageResponse = (text = '') => { ... };
+const isImageGenerationRequest = (text = '') => {
+  const prompt = typeof text === 'string' ? text.toLowerCase() : '';
+  return /\b(generate|create|make|draw|paint|render|design|produce|illustrate)\b[\s\S]{0,30}\b(image|picture|photo|illustration|art|artwork|painting|portrait|poster|wallpaper|icon|logo|banner|thumbnail)\b/i.test(prompt) ||
+    /\b(image|picture|photo|illustration)\b[\s\S]{0,20}\b(of|for|about|showing|depicting|featuring)\b/i.test(prompt);
+};
+
+const extractImagePrompt = (text = '') => {
+  if (!text) return text;
+  // Remove the "generate image of" type prefix to get the actual description
+  return text
+    .replace(/^(please\s+)?(generate|create|make|draw|paint|render|design|produce|illustrate)\s+(an?\s+)?(image|picture|photo|illustration|art|artwork|painting|portrait|poster)\s+(of|for|about|showing|depicting|featuring)?\s*/i, '')
+    .trim() || text;
+};
+
+const buildImageUrl = (prompt, options = {}) => {
+  const { width = 1024, height = 1024, model = 'flux', seed = Date.now() } = options;
+  const encodedPrompt = encodeURIComponent(prompt + ', masterpiece, best quality, highly detailed, sharp focus, professional');
+  return `https://image.pollinations.ai/prompt/${encodedPrompt}?model=${model}&width=${width}&height=${height}&seed=${seed}&nologo=true&enhance=true&safe=true`;
+};
 
 const createVersionEntry = (text) => ({
   id: createMessageId(),
@@ -197,6 +252,174 @@ const mergeSessionLists = (baseList = [], incomingList = []) => {
 
   return [...byId.values()].sort(
     (a, b) => new Date(b?.updatedAt || 0).getTime() - new Date(a?.updatedAt || 0).getTime()
+  );
+};
+
+const ChatShareModal = ({
+  open,
+  mode,
+  sessionName,
+  messageCount,
+  shareAccess,
+  onShareAccessChange,
+  sharedChat,
+  shareError,
+  joiningKey,
+  onJoiningKeyChange,
+  isSaving,
+  onCreateOrUpdate,
+  onJoin,
+  onLeaveShared,
+  onClose
+}) => {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!open) setCopied(false);
+  }, [open]);
+
+  if (!open) return null;
+
+  const shareUrl = sharedChat?.secretKey
+    ? `${window.location.origin}/chat?mode=${mode}&share=${encodeURIComponent(sharedChat.secretKey)}`
+    : '';
+
+  const copyValue = async (value) => {
+    if (!value) return;
+    await navigator.clipboard?.writeText(value);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1400);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[75] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+      <div className="relative w-full max-w-lg rounded-[24px] border border-electric-cyan/20 bg-[linear-gradient(180deg,rgba(9,16,30,0.98),rgba(5,11,20,0.96))] shadow-[0_0_45px_rgba(0,229,255,0.15)] p-4 sm:p-5 animate-soft-rise">
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute right-3 top-3 w-9 h-9 rounded-2xl border border-white/10 bg-black/20 text-gray-300 flex items-center justify-center hover:text-white"
+          aria-label="Close share dialog"
+        >
+          <X className="w-4 h-4" />
+        </button>
+
+        <div className="pr-10">
+          <div className="flex items-center gap-2 text-electric-cyan">
+            <Share2 className="w-5 h-5" />
+            <p className="text-xs uppercase tracking-[0.22em]">Shared Chat</p>
+          </div>
+          <h2 className="mt-2 text-xl font-semibold text-white">Share this chat</h2>
+          <p className="mt-1 text-sm text-gray-400 truncate">{sessionName} - {messageCount} messages</p>
+        </div>
+
+        <div className="mt-5 grid gap-3">
+          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-white/5 p-1">
+            <button
+              type="button"
+              onClick={() => onShareAccessChange('view')}
+              className={`rounded-xl px-3 py-2 text-sm flex items-center justify-center gap-2 transition-colors ${
+                shareAccess === 'view' ? 'bg-electric-cyan/15 text-electric-cyan' : 'text-gray-300 hover:bg-white/5'
+              }`}
+            >
+              <Eye className="w-4 h-4" />
+              View only
+            </button>
+            <button
+              type="button"
+              onClick={() => onShareAccessChange('chat')}
+              className={`rounded-xl px-3 py-2 text-sm flex items-center justify-center gap-2 transition-colors ${
+                shareAccess === 'chat' ? 'bg-neon-green/15 text-neon-green' : 'text-gray-300 hover:bg-white/5'
+              }`}
+            >
+              <KeyRound className="w-4 h-4" />
+              Can chat
+            </button>
+          </div>
+
+          {(!sharedChat?.secretKey || sharedChat?.isOwner) && (
+            <button
+              type="button"
+              onClick={onCreateOrUpdate}
+              disabled={isSaving || messageCount === 0}
+              className="w-full rounded-2xl bg-gradient-to-r from-electric-cyan to-neon-purple px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {sharedChat?.isOwner ? 'Update shared chat' : 'Create secret key'}
+            </button>
+          )}
+
+          {sharedChat?.secretKey && (
+            <div className="rounded-2xl border border-electric-cyan/20 bg-electric-cyan/10 p-3">
+              <p className="text-xs text-gray-400 mb-2">Secret key</p>
+              <div className="flex items-center gap-2">
+                <code className="flex-1 min-w-0 rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-sm text-electric-cyan truncate">
+                  {sharedChat.secretKey}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => copyValue(sharedChat.secretKey)}
+                  className="h-10 w-10 rounded-xl border border-white/10 bg-white/5 text-gray-200 grid place-items-center hover:text-electric-cyan"
+                  title="Copy secret key"
+                >
+                  <Copy className="w-4 h-4" />
+                </button>
+              </div>
+              {shareUrl && (
+                <button
+                  type="button"
+                  onClick={() => copyValue(shareUrl)}
+                  className="mt-2 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-gray-300 hover:text-electric-cyan"
+                >
+                  {copied ? 'Copied' : 'Copy invite link'}
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
+            <p className="text-xs text-gray-400 mb-2">Join with a secret key</p>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                value={joiningKey}
+                onChange={(event) => onJoiningKeyChange(event.target.value)}
+                placeholder="LC-ABC-123"
+                className="flex-1 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-white placeholder-gray-500 outline-none focus:border-electric-cyan/40"
+              />
+              <button
+                type="button"
+                onClick={onJoin}
+                disabled={isSaving || !joiningKey.trim()}
+                className="rounded-xl border border-electric-cyan/30 bg-electric-cyan/10 px-4 py-2 text-sm text-electric-cyan disabled:opacity-50"
+              >
+                Join
+              </button>
+            </div>
+          </div>
+
+          {sharedChat?.secretKey && !sharedChat.isOwner && (
+            <div className="rounded-2xl border border-white/10 bg-white/5 p-3 text-sm text-gray-300 flex items-center gap-2">
+              <Lock className="w-4 h-4 text-gray-400" />
+              {sharedChat.access === 'chat' ? 'You can chat in this shared session.' : 'This shared session is view only.'}
+            </div>
+          )}
+
+          {sharedChat?.secretKey && (
+            <button
+              type="button"
+              onClick={onLeaveShared}
+              className="w-full rounded-2xl border border-red-400/30 bg-red-500/10 px-4 py-2.5 text-sm font-medium text-red-200 hover:border-red-300/50 hover:bg-red-500/15 hover:text-white transition-colors"
+            >
+              Leave shared chat
+            </button>
+          )}
+
+          {shareError && (
+            <div className="rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+              {shareError}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
   );
 };
 
@@ -765,8 +988,16 @@ const ChatPage = () => {
     const saved = safeLocalStorageGet('lexachat-web-search-enabled', null);
     return saved === null ? true : saved === '1';
   });
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [shareAccess, setShareAccess] = useState('view');
+  const [sharedChat, setSharedChat] = useState(null);
+  const [joiningShareKey, setJoiningShareKey] = useState('');
+  const [shareError, setShareError] = useState('');
+  const [isShareSaving, setIsShareSaving] = useState(false);
 
   const currentSessionIdRef = useRef(null);
+  const sharedChatRef = useRef(null);
+  const sharedRefreshDelayRef = useRef(3500);
   const syncBackoffUntilRef = useRef(0);
   const pendingSyncMapRef = useRef(new Map());
   const sessionCacheWriteTimerRef = useRef(null);
@@ -790,6 +1021,10 @@ const ChatPage = () => {
   useEffect(() => {
     currentSessionIdRef.current = currentSessionId;
   }, [currentSessionId]);
+
+  useEffect(() => {
+    sharedChatRef.current = sharedChat;
+  }, [sharedChat]);
 
   useEffect(() => {
     safeLocalStorageSet('lexachat-web-search-enabled', webSearchEnabled ? '1' : '0');
@@ -922,6 +1157,89 @@ const ChatPage = () => {
     lastMessage: session.metadata?.lastMessage || ''
   });
 
+  const mapSharedChatToSession = (chat) => ({
+    id: `share-${chat.secretKey}`,
+    name: chat.name || 'Shared Chat',
+    messages: normalizeMessages(chat.messages || []),
+    createdAt: chat.createdAt || new Date().toISOString(),
+    updatedAt: chat.updatedAt || new Date().toISOString(),
+    lastMessage: chat.metadata?.lastMessage || '',
+    shared: {
+      secretKey: chat.secretKey,
+      access: chat.access,
+      isOwner: Boolean(chat.isOwner)
+    }
+  });
+
+  const saveSharedChatLocalMirror = (session) => {
+    if (isSessionMode || !session?.id) return;
+
+    chatStorage.saveSession({
+      ...session,
+      updatedAt: session.updatedAt || new Date().toISOString(),
+      lastMessage: session.lastMessage || session.messages?.at(-1)?.text?.slice(0, 50) || ''
+    });
+    chatStorage.setCurrentSession(session.id);
+  };
+
+  const applySharedChat = (chat, shouldNavigate = true) => {
+    const normalized = {
+      ...chat,
+      secretKey: chat.secretKey,
+      access: chat.access === 'chat' ? 'chat' : 'view',
+      messages: normalizeMessages(chat.messages || []),
+      isOwner: Boolean(chat.isOwner),
+      canChat: Boolean(chat.canChat)
+    };
+    const session = mapSharedChatToSession(normalized);
+
+    setSharedChat(normalized);
+    setShareAccess(normalized.access);
+    setMessages(session.messages);
+    setSessions([session]);
+    setCurrentSessionId(session.id);
+    currentSessionIdRef.current = session.id;
+    saveSharedChatLocalMirror(session);
+
+    if (normalized.ownerKey) {
+      rememberShareOwnerKey(normalized.secretKey, normalized.ownerKey);
+    }
+
+    if (shouldNavigate) {
+      const params = new URLSearchParams(location.search);
+      params.set('mode', isSessionMode ? 'session' : 'local');
+      params.set('share', normalized.secretKey);
+      navigate(`/chat?${params.toString()}`, { replace: true });
+    }
+  };
+
+  const loadSharedChatByKey = async (secretKey, shouldNavigate = true) => {
+    const normalizedKey = normalizeShareSecretKey(secretKey);
+    if (!normalizedKey) return null;
+
+    const ownerKey = getShareOwnerKey(normalizedKey);
+    const response = await apiService.get(
+      `/chats/share/${encodeURIComponent(normalizedKey)}${ownerKey ? `?ownerKey=${encodeURIComponent(ownerKey)}` : ''}`
+    );
+    const chat = response.data?.data;
+    if (!chat?.secretKey) {
+      throw new Error('Shared chat not found.');
+    }
+
+    const currentSharedChat = sharedChatRef.current;
+    if (
+      !shouldNavigate &&
+      currentSharedChat?.secretKey === chat.secretKey &&
+      currentSharedChat?.updatedAt === chat.updatedAt &&
+      currentSharedChat?.access === chat.access
+    ) {
+      return chat;
+    }
+
+    applySharedChat(chat, shouldNavigate);
+    return chat;
+  };
+
   const loadSessionCache = () => {
     if (!userSessionCacheKey) return [];
 
@@ -993,6 +1311,17 @@ const ChatPage = () => {
   useEffect(() => {
     const init = async () => {
       checkApiStatus();
+      const shareKey = new URLSearchParams(location.search).get('share');
+      if (shareKey) {
+        try {
+          await loadSharedChatByKey(shareKey, false);
+        } catch (error) {
+          setShareError(error?.response?.data?.message || error?.message || 'Unable to open shared chat.');
+        }
+        return;
+      }
+
+      setSharedChat(null);
 
       if (isSessionMode) {
         const cachedSessions = loadSessionCache();
@@ -1029,10 +1358,10 @@ const ChatPage = () => {
     };
 
     void init();
-  }, [isSessionMode]);
+  }, [isSessionMode, location.search]);
 
   useEffect(() => {
-    if (!isSessionMode) return;
+    if (!isSessionMode || sharedChatRef.current) return;
 
     const intervalId = window.setInterval(() => {
       void pullSessionsFromServer(1);
@@ -1044,7 +1373,52 @@ const ChatPage = () => {
   }, [isSessionMode]);
 
   useEffect(() => {
-    if (!isSessionMode) return;
+    if (!sharedChat?.secretKey) return;
+
+    let timeoutId = null;
+    let cancelled = false;
+
+    const refreshSharedChat = async () => {
+      try {
+        const latest = await loadSharedChatByKey(sharedChat.secretKey, false);
+        if (!latest) return;
+        sharedRefreshDelayRef.current = document.visibilityState === 'visible' ? 3500 : 12000;
+        setShareError('');
+      } catch (error) {
+        sharedRefreshDelayRef.current = Math.min(sharedRefreshDelayRef.current + 2500, 15000);
+        console.error('Failed refreshing shared chat:', error);
+      }
+    };
+
+    const scheduleRefresh = () => {
+      if (cancelled) return;
+      timeoutId = window.setTimeout(async () => {
+        await refreshSharedChat();
+        scheduleRefresh();
+      }, sharedRefreshDelayRef.current);
+    };
+
+    const refreshNow = () => {
+      window.clearTimeout(timeoutId);
+      void refreshSharedChat().finally(scheduleRefresh);
+    };
+
+    scheduleRefresh();
+    window.addEventListener('focus', refreshNow);
+    window.addEventListener('online', refreshNow);
+    document.addEventListener('visibilitychange', refreshNow);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+      window.removeEventListener('focus', refreshNow);
+      window.removeEventListener('online', refreshNow);
+      document.removeEventListener('visibilitychange', refreshNow);
+    };
+  }, [sharedChat?.secretKey]);
+
+  useEffect(() => {
+    if (!isSessionMode || sharedChatRef.current) return;
     if (sessionCacheWriteTimerRef.current) {
       window.clearTimeout(sessionCacheWriteTimerRef.current);
     }
@@ -1092,8 +1466,28 @@ const ChatPage = () => {
     }
   };
 
+  const syncSharedChatToServer = async (session, nextAccess = shareAccess) => {
+    const activeSharedChat = sharedChatRef.current;
+    if (!activeSharedChat?.secretKey || !session?.id) return null;
+
+    const ownerKey = getShareOwnerKey(activeSharedChat.secretKey);
+    const response = await apiService.put(`/chats/share/${encodeURIComponent(activeSharedChat.secretKey)}`, {
+      ownerKey,
+      name: session.name,
+      access: nextAccess,
+      messages: Array.isArray(session.messages) ? session.messages : []
+    });
+
+    const saved = response.data?.data;
+    if (saved?.secretKey) {
+      applySharedChat(saved, false);
+    }
+
+    return saved;
+  };
+
   useEffect(() => {
-    if (!isSessionMode) return;
+    if (!isSessionMode || sharedChatRef.current) return;
 
     const flushPending = async () => {
       if (Date.now() < syncBackoffUntilRef.current) return;
@@ -1169,6 +1563,37 @@ const ChatPage = () => {
     // Internal message state is already normalized before this point.
     const normalizedNewMessages = Array.isArray(newMessages) ? newMessages : normalizeMessages(newMessages);
     const activeSessionId = currentSessionIdRef.current;
+    const activeSharedChat = sharedChatRef.current;
+
+    if (activeSharedChat?.secretKey) {
+      const nextSessionId = activeSessionId || `share-${activeSharedChat.secretKey}`;
+      const existingSession = sessions.find((item) => item.id === nextSessionId);
+      const firstUserText = normalizedNewMessages.find((m) => m.sender === 'user')?.text || '';
+      const nextSession = {
+        id: nextSessionId,
+        name: existingSession?.name || activeSharedChat.name || getSafeSessionTitle(firstUserText),
+        messages: normalizedNewMessages,
+        createdAt: existingSession?.createdAt || activeSharedChat.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        lastMessage: normalizedNewMessages[normalizedNewMessages.length - 1]?.text?.slice(0, 50) || '',
+        shared: {
+          secretKey: activeSharedChat.secretKey,
+          access: activeSharedChat.access,
+          isOwner: activeSharedChat.isOwner
+        }
+      };
+
+      setCurrentSessionId(nextSessionId);
+      currentSessionIdRef.current = nextSessionId;
+      setSessions([nextSession]);
+      saveSharedChatLocalMirror(nextSession);
+
+      void syncSharedChatToServer(nextSession).catch((error) => {
+        setShareError(error?.response?.data?.message || error?.message || 'Failed syncing shared chat.');
+      });
+
+      return nextSessionId;
+    }
 
     if (isSessionMode) {
       const firstUserText = normalizedNewMessages.find((m) => m.sender === 'user')?.text || '';
@@ -1371,32 +1796,14 @@ const ChatPage = () => {
 
   const callGroqAPI = async (userMessage, attachments = [], options = {}) => {
     const baseMessages = Array.isArray(options?.baseMessages) ? options.baseMessages : messages;
-    const conversationHistory = baseMessages.slice(-10);
+    const conversationHistory = baseMessages.slice(-20); // Increased from 10 to 20 for better context
     const prepared = await prepareAttachments(attachments);
     const userContent = buildUserContent(userMessage, prepared, true, options);
+    const activeSessionId = currentSessionIdRef.current;
     const messagesPayload = [
       {
         role: 'system',
-        content: `
-You are LexaChat, an AI assistant built as part of the FuncLexa platform.
-
-RESPONSE STYLE RULES (ADAPTIVE):
-- For simple or short user prompts: reply in normal plain text (2-5 lines), no heading, no bullets.
-- Use headings, bullet points, tables, or emoji ONLY when the user asks for detail, comparison, step-by-step, summary, list, or formatted output.
-- If user asks "explain in detail", then provide well-structured markdown with sections.
-- For coding answers, provide a clean code block and brief explanation only when needed.
-- Avoid over-formatting simple conversations.
-- Keep answers natural, clear, and directly relevant.
-- Prefer polished, practical wording with concise actionable output.
-- If the user asks for an email/letter, return a clean email draft with explicit lines: To:, optional CC:, Subject:, then body paragraphs.
-- If the user asks for a diagram/flowchart/UML, return a fenced mermaid block.
-
-FORMATTING DECISION:
-- Simple question -> plain conversational response.
-- Complex/detailed request -> structured markdown.
-
-Current date: ${new Date().toLocaleDateString()}
-`
+        content: `You are LexaChat, the flagship AI of the FuncLexa ecosystem — purpose-built for developers.\n\nRESPONSE RULES (ADAPTIVE):\n- Simple/short prompts: plain text 2-5 lines, no heading, no bullets.\n- Complex requests: structured markdown with sections.\n- Coding: clean code block with language tag + brief explanation.\n- Email/letter: clean draft with To:, CC:, Subject:, body.\n- Diagram/flowchart: fenced mermaid block.\n- NEVER over-format simple conversations.\n\nCONTEXT AWARENESS (CRITICAL):\n- You have PERFECT MEMORY of the entire conversation history below.\n- ALWAYS reference previous code, solutions, and discussions for consistency.\n- NEVER contradict your previous answers. Build upon them.\n- If the user says "the code you gave" or "earlier" — find it in context and reference it.\n\nQUALITY STANDARD: Your response must be the BEST any AI could give — precise, actionable, production-ready.\n\nCurrent date: ${new Date().toLocaleDateString()}`
       },
       ...conversationHistory.map((msg) => ({
         role: msg.sender === 'user' ? 'user' : 'assistant',
@@ -1409,7 +1816,11 @@ Current date: ${new Date().toLocaleDateString()}
     ];
 
     try {
-      const response = await apiService.post('/ai/chat', { messages: messagesPayload, webSearchEnabled });
+      const response = await apiService.post('/ai/chat', {
+        messages: messagesPayload,
+        webSearchEnabled,
+        sessionId: activeSessionId || undefined
+      });
       if (response.data?.success && response.data?.data?.content) {
         return response.data.data.content;
       }
@@ -1426,7 +1837,11 @@ Current date: ${new Date().toLocaleDateString()}
         { role: 'user', content: fallbackUserContent }
       ];
 
-      const fallbackResponse = await apiService.post('/ai/chat', { messages: fallbackMessages, webSearchEnabled });
+      const fallbackResponse = await apiService.post('/ai/chat', {
+        messages: fallbackMessages,
+        webSearchEnabled,
+        sessionId: activeSessionId || undefined
+      });
       if (fallbackResponse.data?.success && fallbackResponse.data?.data?.content) {
         return fallbackResponse.data.data.content;
       }
@@ -1436,6 +1851,12 @@ Current date: ${new Date().toLocaleDateString()}
   };
 
   const handleSendMessage = async (text, attachments = [], options = {}) => {
+    if (!canUseSharedChat) {
+      setShareError('This shared chat is view only.');
+      setShowShareModal(true);
+      return;
+    }
+
     const hasText = text.trim().length > 0;
     const hasAttachments = attachments.length > 0;
     if (!hasText && !hasAttachments) return;
@@ -1524,12 +1945,34 @@ Current date: ${new Date().toLocaleDateString()}
         return;
       }
 
-      // Image generation path disabled: always use chat completion.
-      const response = await callGroqAPI(text, attachments, {
-        ...options,
-        baseMessages: baseConversation
-      });
-      const cleanResponse = typeof response === 'string' ? response.trim() : '';
+      // Check if this is an image generation request
+      let cleanResponse = '';
+      if (formatHint === 'image' && !hasAttachments) {
+        try {
+          const imagePrompt = extractImagePrompt(text);
+          const imageUrl = buildImageUrl(imagePrompt);
+          // Use the AI to describe what it's generating, then embed the image
+          const response = await callGroqAPI(
+            `The user asked to generate an image. Describe very briefly (1-2 lines) what image you are generating based on their request: "${text}". Then on a new line, say "Here is your generated image:"`,
+            attachments,
+            { ...options, baseMessages: baseConversation }
+          );
+          cleanResponse = (typeof response === 'string' ? response.trim() : '') + `\n\n![Generated Image](${imageUrl})\n\n*Generated with Pollinations.ai Flux model • [Open full size](${imageUrl})*`;
+        } catch {
+          // Fallback to text-only response
+          const response = await callGroqAPI(text, attachments, {
+            ...options,
+            baseMessages: baseConversation
+          });
+          cleanResponse = typeof response === 'string' ? response.trim() : '';
+        }
+      } else {
+        const response = await callGroqAPI(text, attachments, {
+          ...options,
+          baseMessages: baseConversation
+        });
+        cleanResponse = typeof response === 'string' ? response.trim() : '';
+      }
       setApiStatus('groq');
 
       const versionEntry = createVersionEntry(cleanResponse);
@@ -1591,6 +2034,11 @@ Current date: ${new Date().toLocaleDateString()}
   };
 
   const handleDeleteSession = async (sessionId) => {
+    if (sharedChat?.secretKey) {
+      handleLeaveSharedChat();
+      return;
+    }
+
     if (isSessionMode) {
       try {
         await apiService.delete(`/chats/session/${sessionId}`);
@@ -1700,6 +2148,7 @@ Current date: ${new Date().toLocaleDateString()}
   };
 
   const handleRequestEditPrompt = (messageIndex) => {
+    if (!canUseSharedChat) return;
     const target = messages[messageIndex];
     if (!target || target.sender !== 'user') return;
     setActiveEditMessageIndex(messageIndex);
@@ -1707,6 +2156,7 @@ Current date: ${new Date().toLocaleDateString()}
   };
 
   const handleSetAiVersion = (messageIndex, nextVersionIndex) => {
+    if (!canUseSharedChat) return;
     setMessages((prev) => {
       const cloned = [...prev];
       const target = normalizeMessage(cloned[messageIndex]);
@@ -1727,6 +2177,7 @@ Current date: ${new Date().toLocaleDateString()}
   };
 
   const handleRegenerateResponse = async (aiMessageIndex) => {
+    if (!canUseSharedChat) return;
     const current = [...messages];
     const aiMessage = current[aiMessageIndex];
     if (!aiMessage || aiMessage.sender !== 'ai') return;
@@ -1773,6 +2224,7 @@ Current date: ${new Date().toLocaleDateString()}
   };
 
   const handleRenameSession = async (sessionId, nextName) => {
+    if (sharedChat?.secretKey && !sharedChat.isOwner) return;
     const cleanedName = (nextName || '').trim();
     if (!cleanedName) return;
 
@@ -1790,6 +2242,11 @@ Current date: ${new Date().toLocaleDateString()}
       ...prev.filter((item) => item.id !== sessionId)
     ]);
 
+    if (sharedChat?.secretKey) {
+      await syncSharedChatToServer(renamedSession);
+      return;
+    }
+
     if (isSessionMode) {
       const savedSession = await syncSessionToServer(renamedSession);
       if (savedSession) {
@@ -1804,6 +2261,69 @@ Current date: ${new Date().toLocaleDateString()}
     chatStorage.saveSession(renamedSession);
     loadLocalSessions();
   };
+
+  const handleCreateOrUpdateShare = async () => {
+    if (messages.length === 0) {
+      setShareError('Start a chat before sharing it.');
+      return;
+    }
+
+    setIsShareSaving(true);
+    setShareError('');
+
+    try {
+      const ownerKey = sharedChat?.secretKey ? getShareOwnerKey(sharedChat.secretKey) : '';
+      const response = await apiService.post('/chats/share', {
+        secretKey: sharedChat?.secretKey,
+        ownerKey,
+        sourceMode: isSessionMode ? 'session' : 'local',
+        sourceSessionId: currentSessionId || '',
+        name: getSessionName(),
+        access: shareAccess,
+        messages
+      });
+      const nextSharedChat = response.data?.data;
+      if (!nextSharedChat?.secretKey) {
+        throw new Error('Share key was not returned.');
+      }
+
+      applySharedChat(nextSharedChat, true);
+    } catch (error) {
+      setShareError(error?.response?.data?.message || error?.message || 'Failed to share this chat.');
+    } finally {
+      setIsShareSaving(false);
+    }
+  };
+
+  const handleJoinSharedChat = async () => {
+    const key = joiningShareKey.trim();
+    if (!key) return;
+
+    setIsShareSaving(true);
+    setShareError('');
+
+    try {
+      await loadSharedChatByKey(key, true);
+      setJoiningShareKey('');
+    } catch (error) {
+      setShareError(error?.response?.data?.message || error?.message || 'Shared chat not found.');
+    } finally {
+      setIsShareSaving(false);
+    }
+  };
+
+  const handleLeaveSharedChat = () => {
+    setSharedChat(null);
+    setShareError('');
+    setShowShareModal(false);
+    const params = new URLSearchParams(location.search);
+    params.delete('share');
+    const nextSearch = params.toString();
+    navigate(`/chat${nextSearch ? `?${nextSearch}` : ''}`, { replace: true });
+    startNewChat();
+  };
+
+  const canUseSharedChat = !sharedChat || sharedChat.isOwner || sharedChat.access === 'chat';
 
   return (
     <div className="lexa-session-shell relative h-[100svh] md:h-[100dvh] w-full overflow-hidden flex bg-primary-bg animate-app-fade">
@@ -1876,6 +2396,9 @@ Current date: ${new Date().toLocaleDateString()}
           userName={user?.name || user?.email || 'User'}
           webSearchEnabled={webSearchEnabled}
           onToggleWebSearch={() => setWebSearchEnabled((prev) => !prev)}
+          onOpenShare={() => setShowShareModal(true)}
+          isShared={Boolean(sharedChat?.secretKey)}
+          shareAccess={sharedChat?.access || shareAccess}
         />
 
         <ChatContainer
@@ -1892,13 +2415,31 @@ Current date: ${new Date().toLocaleDateString()}
         <InputArea
           onSendMessage={handleSendMessage}
           isLoading={isLoading}
-          disabled={isLoading}
+          disabled={isLoading || !canUseSharedChat}
           apiStatus={apiStatus}
           isSessionMode={isSessionMode}
           activeEditMessageIndex={activeEditMessageIndex}
           onCancelEditPrompt={() => setActiveEditMessageIndex(null)}
         />
       </div>
+
+      <ChatShareModal
+        open={showShareModal}
+        mode={isSessionMode ? 'session' : 'local'}
+        sessionName={getSessionName()}
+        messageCount={messages.length}
+        shareAccess={shareAccess}
+        onShareAccessChange={setShareAccess}
+        sharedChat={sharedChat}
+        shareError={shareError}
+        joiningKey={joiningShareKey}
+        onJoiningKeyChange={setJoiningShareKey}
+        isSaving={isShareSaving}
+        onCreateOrUpdate={handleCreateOrUpdateShare}
+        onJoin={handleJoinSharedChat}
+        onLeaveShared={handleLeaveSharedChat}
+        onClose={() => setShowShareModal(false)}
+      />
 
       <GeneralSettingsModal
         open={showSettingsModal}

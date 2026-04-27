@@ -114,18 +114,77 @@ body {
 }
 
 /* =========================
-   MOBILE WIDTH GUARANTEE
+   MOBILE WIDTH GUARANTEE & FIXES
    ========================= */
 @media (max-width: 640px) {
-  header,
-  main,
-  footer,
-  textarea,
-  input,
-  button {
+  /* Prevent ANY horizontal overflow */
+  html, body, #root {
+    overflow-x: hidden;
+    max-width: 100vw;
+  }
+
+  /* Input area safe bottom spacing */
+  .lexa-composer-shell {
+    border-radius: 18px !important;
+  }
+
+  /* Chat stage bottom padding for fixed input bar */
+  .lexa-chat-stage {
+    padding-bottom: 100px !important;
+  }
+
+  /* Message bubbles — limit width */
+  .lexa-user-bubble {
+    max-width: 92vw;
+  }
+
+  .lexa-assistant-bubble {
+    max-width: 96vw;
+    overflow-x: hidden;
+  }
+
+  /* Code blocks — force horizontal scroll, never overflow */
+  .lexa-code-block {
+    max-width: calc(100vw - 2rem);
+    overflow-x: hidden;
+  }
+
+  .lexa-code-block pre,
+  .lexa-code-block code,
+  .lexa-code-block > div:last-child {
+    overflow-x: auto;
     max-width: 100%;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Minimum touch target */
+  button {
+    min-height: 32px;
+    min-width: 32px;
+  }
+
+  /* Table scroll on mobile */
+  .lexa-assistant-bubble table {
+    font-size: 12px;
   }
 }
+
+/* xs breakpoint helper (for text visibility) */
+@media (min-width: 400px) {
+  .xs\:inline { display: inline !important; }
+  .xs\:hidden { display: none !important; }
+  .xs\:block { display: block !important; }
+}
+
+/* Hide scrollbar utility */
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* =========================
    FUNCLEXA THEMES
    ========================= */

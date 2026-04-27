@@ -1,63 +1,217 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" prefix="og: https://ogp.me/ns#">
 <head>
   <!-- Google tag (gtag.js) -->
-  
-  
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-WF5NHJEP2F"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'G-WF5NHJEP2F');
+  </script>
+
+  <!-- =====================
+       PERFORMANCE HINTS
+  ====================== -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="dns-prefetch" href="https://www.googletagmanager.com" />
 
   <!-- =====================
        BASIC META
   ====================== -->
   <meta charset="UTF-8" />
-  <meta
-    name="viewport"
-    content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
-  />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#00E5FF" />
+  <meta name="color-scheme" content="dark" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="LexaChat" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="application-name" content="LexaChat" />
 
   <!-- =====================
        PRIMARY SEO
+       • Your name in title = Google shows it as byline, exactly like FuncLexa
+       • "LexaChat" front-loaded and standalone — forces separate entity from Le Chat
+       • Description includes your full name + domain for entity anchoring
   ====================== -->
-  <title>LexaChat AI • A FuncLexa Project</title>
+  <title>LexaChat – by Sultan Salauddin Ansari | AI Chat App | FuncLexa</title>
 
   <meta
     name="description"
-    content="LexaChat is a fast, developer-focused AI chat assistant built with React and Groq. Get coding help, debugging support, and real-world productivity."
+    content="LexaChat is an AI chat app built by Sultan Salauddin Ansari, part of the FuncLexa platform. Get real-time coding help, debugging support, and developer productivity tools at lexachat.online."
+  />
+
+  <meta
+    name="keywords"
+    content="LexaChat, LexaChat AI, LexaChat app, LexaChat by Sultan Ansari, Sultan Salauddin Ansari, FuncLexa, FuncLexa platform, lexachat.online, AI chat for developers, developer AI assistant, coding AI chat, Groq AI app"
   />
 
   <link rel="canonical" href="https://lexachat.online/" />
   <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+
+  <!-- Author meta — Google reads these for byline display in SERP -->
   <meta name="author" content="Sultan Salauddin Ansari" />
+  <meta name="creator" content="Sultan Salauddin Ansari" />
+  <meta name="publisher" content="FuncLexa" />
+  <meta name="copyright" content="FuncLexa — Sultan Salauddin Ansari" />
+
+  <meta name="revisit-after" content="7 days" />
+  <meta name="language" content="English" />
 
   <!-- =====================
        OPEN GRAPH
   ====================== -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="LexaChat" />
-  <meta property="og:title" content="LexaChat AI • A FuncLexa Project" />
-  <meta property="og:description" content="A fast, developer-focused AI assistant for coding, debugging, and productivity." />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:title" content="LexaChat – by Sultan Salauddin Ansari | AI Chat App | FuncLexa" />
+  <meta property="og:description" content="LexaChat is the developer-focused AI chat app built by Sultan Salauddin Ansari under the FuncLexa platform. Coding help, debugging, and real-time AI productivity — at lexachat.online." />
   <meta property="og:url" content="https://lexachat.online/" />
-  <meta property="og:image" content="./svg.png" />
+  <!--
+    ACTION REQUIRED: Create a real 1200×630 PNG at /og-preview.png
+    SVGs don't render on WhatsApp, Discord, LinkedIn — hurts click signals.
+  -->
+  <meta property="og:image" content="https://lexachat.online/og-preview.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="LexaChat – AI Chat App by Sultan Salauddin Ansari | FuncLexa" />
+  <meta property="og:image:type" content="image/png" />
 
   <!-- =====================
-       TWITTER
+       TWITTER / X
   ====================== -->
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="LexaChat AI • A FuncLexa Project" />
-  <meta name="twitter:description" content="Fast developer-focused AI assistant for coding, debugging and productivity." />
-  <meta name="twitter:image" content="./svg.png" />
+  <meta name="twitter:title" content="LexaChat – by Sultan Salauddin Ansari | AI Chat App | FuncLexa" />
+  <meta name="twitter:description" content="LexaChat is a developer AI chat app built by Sultan Salauddin Ansari under FuncLexa. Coding help, debugging, and productivity — at lexachat.online." />
+  <meta name="twitter:image" content="https://lexachat.online/og-preview.png" />
+  <meta name="twitter:image:alt" content="LexaChat AI Chat App by Sultan Salauddin Ansari" />
+  <!--
+    Add your Twitter/X handle when ready:
+    <meta name="twitter:site" content="@yourhandle" />
+    <meta name="twitter:creator" content="@yourhandle" />
+  -->
 
   <!-- =====================
-       STRUCTURED DATA
+       STRUCTURED DATA — 4 schemas
+
+       Schema 1 → WebSite       : Sitelinks Search Box signal
+       Schema 2 → SoftwareApp   : Rich result / App knowledge panel
+       Schema 3 → Person        : Ties "Sultan Salauddin Ansari" to LexaChat
+                                  in Google's entity graph (makes byline appear)
+       Schema 4 → BreadcrumbList: Shows "FuncLexa › LexaChat" in SERP URL line
   ====================== -->
+
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "WebSite",
     "name": "LexaChat",
-    "url": "https://lexachat.online/"
+    "alternateName": ["LexaChat AI", "LexaChat App", "LexaChat by Sultan Ansari"],
+    "url": "https://lexachat.online/",
+    "description": "LexaChat is an AI chat app for developers, built by Sultan Salauddin Ansari under the FuncLexa platform.",
+    "inLanguage": "en",
+    "isPartOf": {
+      "@type": "WebSite",
+      "name": "FuncLexa",
+      "url": "https://funclexa.me/"
+    },
+    "author": {
+      "@type": "Person",
+      "name": "Sultan Salauddin Ansari",
+      "url": "https://funclexa.me/"
+    },
+    "potentialAction": {
+      "@type": "SearchAction",
+      "target": {
+        "@type": "EntryPoint",
+        "urlTemplate": "https://lexachat.online/?q={search_term_string}"
+      },
+      "query-input": "required name=search_term_string"
+    }
+  }
+  </script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "LexaChat",
+    "alternateName": ["LexaChat AI", "LexaChat by Sultan Ansari", "LexaChat FuncLexa"],
+    "url": "https://lexachat.online/",
+    "applicationCategory": "DeveloperApplication",
+    "applicationSubCategory": "AI Chat Assistant",
+    "operatingSystem": "Web, iOS, Android",
+    "description": "LexaChat is a fast, developer-focused AI chat application built by Sultan Salauddin Ansari under the FuncLexa platform. Powered by React and Groq, it delivers real-time coding assistance, debugging support, and developer productivity tools.",
+    "screenshot": "https://lexachat.online/og-preview.png",
+    "featureList": [
+      "Real-time AI chat",
+      "Developer coding assistance",
+      "Debugging and error explanation",
+      "Groq-powered fast responses",
+      "FuncLexa ecosystem integration"
+    ],
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "author": {
+      "@type": "Person",
+      "name": "Sultan Salauddin Ansari",
+      "url": "https://funclexa.me/"
+    },
+    "brand": {
+      "@type": "Brand",
+      "name": "FuncLexa",
+      "url": "https://funclexa.me/"
+    },
+    "keywords": "LexaChat, LexaChat AI, AI chat app, FuncLexa, Sultan Salauddin Ansari, developer AI tool",
+    "inLanguage": "en",
+    "isAccessibleForFree": true
+  }
+  </script>
+
+  <!-- Person schema: this is what gets Google to show "By Sultan Salauddin Ansari"
+       as a byline under the result, exactly like the FuncLexa example you showed -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Person",
+    "name": "Sultan Salauddin Ansari",
+    "url": "https://funclexa.me/",
+    "description": "Sultan Salauddin Ansari is the creator of LexaChat and the founder of FuncLexa — a platform building fast, intelligent AI tools for developers.",
+    "knowsAbout": ["AI applications", "Developer tools", "React", "Groq AI", "LexaChat"],
+    "owns": {
+      "@type": "SoftwareApplication",
+      "name": "LexaChat",
+      "url": "https://lexachat.online/"
+    },
+    "sameAs": [
+      "https://funclexa.me/"
+    ]
+  }
+  </script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "FuncLexa",
+        "item": "https://funclexa.me/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "LexaChat",
+        "item": "https://lexachat.online/"
+      }
+    ]
   }
   </script>
 
@@ -65,24 +219,17 @@
        ICONS
   ====================== -->
   <link rel="icon" type="image/svg+xml" href="./lexachat.svg" />
-  <link rel="apple-touch-icon" href="./svg.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="mask-icon" href="./lexachat.svg" color="#00E5FF" />
   <link rel="manifest" href="./manifest.webmanifest" />
 
-  <script type="module" crossorigin src="./assets/index-qs2CIa8e.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-Bje_VxMX.css">
-<link rel="manifest" href="./manifest.webmanifest"></head>
+  <script type="module" crossorigin src="./assets/index-DyYSEmr5.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CWTFzGcN.css">
+<link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
 
 <body class="bg-primary-bg">
-  <div id="root">
-    <!-- Inline loading state — visible instantly while JS bundles load -->
-    <div id="lexa-preload" style="position:fixed;inset:0;display:grid;place-items:center;background:#050B14;color:#e7f8ff;font-family:'Segoe UI',Inter,sans-serif;z-index:9999;">
-      <div style="text-align:center;">
-        <div style="width:52px;height:52px;margin:0 auto 18px;border-radius:50%;border:3px solid rgba(0,229,255,0.15);border-top-color:#00E5FF;animation:lexa-spin 0.8s linear infinite;"></div>
-        <p style="font-size:1.05rem;letter-spacing:0.02em;opacity:0.88;margin:0;">Loading LexaChat...</p>
-        <p style="font-size:0.78rem;opacity:0.45;margin:8px 0 0;">A FuncLexa Project</p>
-      </div>
-    </div>
-    <style>@keyframes lexa-spin{to{transform:rotate(360deg)}}</style>
-  </div>
+  <div id="root"></div>
 </body>
 </html>
