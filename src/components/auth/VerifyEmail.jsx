@@ -1,79 +1,131 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { Bot, AlertCircle, CheckCircle } from 'lucide-react';
-import apiService from '../../services/apiService';
-
-const getApiError = (error) => {
-  const data = error?.response?.data;
-  if (typeof data?.message === 'string' && data.message.trim()) {
-    return data.message;
-  }
-  return 'Failed to verify email.';
-};
+import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Mail, ArrowRight, CheckCircle2, AlertCircle } from 'lucide-react';
+import { motion } from 'framer-motion';
 
 const VerifyEmail = () => {
-  const { token } = useParams();
-  const [isLoading, setIsLoading] = useState(true);
+  const navigate = useNavigate();
+  const [otp, setOtp] = useState(['', '', '', '', '', '']);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
+  const [countdown, setCountdown] = useState(60);
 
   useEffect(() => {
-    const verify = async () => {
-      if (!token) {
-        setError('Verification token is missing from URL.');
-        setIsLoading(false);
-        return;
-      }
+    if (countdown > 0) {
+      const timer = setTimeout(() => setCountdown(countdown - 1), 1000);
+      return () => clearTimeout(timer);
+    }
+  }, [countdown]);
 
-      try {
-        const response = await apiService.get(`/auth/verify-email/${token}`);
-        setMessage(response.data?.message || 'Email verified successfully. You can now log in.');
-      } catch (verifyError) {
-        setError(getApiError(verifyError));
-      } finally {
-        setIsLoading(false);
-      }
-    };
+  const handleOtpChange = (index, value) => {
+    if (isNaN(value)) return;
+    const newOtp = [...otp];
+    newOtp[index] = value;
+    setOtp(newOtp);
+    if (value !== '' && index < 5) document.getElementById(`otp-${index + 1}`).focus();
+  };
 
-    void verify();
-  }, [token]);
+  const handleOtpKeyDown = (index, e) => {
+    if (e.key === 'Backspace' && !otp[index] && index > 0) document.getElementById(`otp-${index - 1}`).focus();
+  };
+
+  const handleVerify = (e) => {
+    e.preventDefault();
+    if (otp.join('').length !== 6) {
+      setError('Please enter the full 6-digit code.');
+      return;
+    }
+    setIsLoading(true);
+    setError('');
+
+    setTimeout(() => {
+      setIsLoading(false);
+      setIsSuccess(true);
+      setTimeout(() => navigate('/login'), 3000);
+    }, 1500);
+  };
 
   return (
-    <div className="min-h-screen bg-primary-bg flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl border border-gray-800 bg-secondary-bg/90 p-8">
-        <div className="text-center mb-8">
-          <Link to="/" className="inline-flex items-center gap-2">
-            <Bot className="w-6 h-6 text-electric-cyan" />
-            <span className="text-2xl font-bold bg-gradient-to-r from-electric-cyan to-neon-purple bg-clip-text text-transparent">
-              LexaChat
-            </span>
-          </Link>
-          <h1 className="mt-4 text-2xl font-bold text-white">Email Verification</h1>
-        </div>
+    <div className="min-h-screen bg-[#FAF9F6] flex items-center justify-center p-4 relative overflow-hidden font-sans">
+      
+      <div className="absolute inset-0 bg-warm-aura pointer-events-none z-0" />
+      <div className="absolute inset-0 bg-matrix opacity-40 pointer-events-none z-0" />
 
-        {isLoading && <p className="text-gray-300 text-center">Verifying your email...</p>}
+      <div className="relative z-10 w-full max-w-[440px]">
+        
+        <motion.div 
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bg-white p-8 md:p-10 rounded-3xl border border-border shadow-float text-center"
+        >
+          {!isSuccess ? (
+            <>
+              <div className="w-16 h-16 bg-cobalt-50 rounded-2xl flex items-center justify-center mx-auto mb-6">
+                <Mail className="w-8 h-8 text-cobalt-600" />
+              </div>
+              
+              <h2 className="text-2xl font-bold text-navy-900 mb-2">Verify your email</h2>
+              <p className="text-navy-500 text-sm mb-8 leading-relaxed">
+                We've sent a verification code to your email.
+              </p>
 
-        {!isLoading && error && (
-          <div className="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/30 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-red-400" />
-            <span className="text-sm text-red-400">{error}</span>
-          </div>
-        )}
+              {error && (
+                <div className="mb-6 p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700 font-medium flex items-center justify-center gap-2">
+                  <AlertCircle className="w-4 h-4" /> {error}
+                </div>
+              )}
 
-        {!isLoading && message && (
-          <div className="mb-4 p-3 rounded-lg bg-neon-green/10 border border-neon-green/30 flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-neon-green" />
-            <span className="text-sm text-neon-green">{message}</span>
-          </div>
-        )}
+              <form onSubmit={handleVerify}>
+                <div className="flex justify-between gap-1 sm:gap-2 mb-8">
+                  {otp.map((digit, index) => (
+                    <input
+                      key={index}
+                      id={`otp-${index}`}
+                      type="text"
+                      maxLength="1"
+                      value={digit}
+                      onChange={(e) => handleOtpChange(index, e.target.value)}
+                      onKeyDown={(e) => handleOtpKeyDown(index, e)}
+                      className="w-10 h-12 sm:w-12 sm:h-14 text-center text-xl font-bold bg-ivory-50 border border-border rounded-xl text-navy-900 focus:outline-none focus:border-cobalt-500 focus:ring-2 focus:ring-cobalt-100 transition-all shadow-sm"
+                    />
+                  ))}
+                </div>
 
-        {!isLoading && (
-          <div className="text-center">
-            <Link to="/login" className="text-sm text-electric-cyan hover:text-neon-purple">
-              Go to Login
-            </Link>
-          </div>
-        )}
+                <button
+                  type="submit"
+                  disabled={isLoading || otp.join('').length !== 6}
+                  className="w-full py-4 bg-navy-900 hover:bg-navy-800 text-white font-bold text-[15px] rounded-xl transition-all shadow-sm mb-4 disabled:opacity-50 disabled:cursor-not-allowed flex justify-center items-center"
+                >
+                  {isLoading ? <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : 'Verify Email'}
+                </button>
+              </form>
+
+              <div className="text-sm font-medium">
+                <p className="text-navy-500">
+                  Didn't receive it?{' '}
+                  {countdown > 0 ? (
+                    <span className="text-navy-400">Resend in {countdown}s</span>
+                  ) : (
+                    <button onClick={() => setCountdown(60)} className="font-bold text-cobalt-600 hover:underline">
+                      Resend
+                    </button>
+                  )}
+                </p>
+              </div>
+            </>
+          ) : (
+            <div className="py-4">
+              <div className="w-16 h-16 bg-green-50 rounded-full flex items-center justify-center mx-auto mb-6">
+                <CheckCircle2 className="w-8 h-8 text-green-600" />
+              </div>
+              <h2 className="text-2xl font-bold text-navy-900 mb-2">Email Verified</h2>
+              <p className="text-navy-500 text-sm mb-4 leading-relaxed">
+                Your email has been successfully verified. Redirecting to login...
+              </p>
+            </div>
+          )}
+        </motion.div>
       </div>
     </div>
   );

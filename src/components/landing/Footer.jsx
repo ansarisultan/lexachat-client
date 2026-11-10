@@ -1,13 +1,19 @@
-﻿import React from 'react';
+import React from 'react';
 import { 
   Bot, 
   Github, 
-  Twitter, 
   Linkedin, 
   Mail,
+  Globe,
   Heart,
   Sparkles
 } from 'lucide-react';
+
+const XLogo = ({ className = "w-5 h-5" }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+  </svg>
+);
 
 const Footer = () => {
   const currentYear = new Date().getFullYear();
@@ -41,8 +47,9 @@ const Footer = () => {
 
   const socialLinks = [
     { icon: Github, href: 'https://github.com/ansarisultan', label: 'GitHub' },
-    { icon: Twitter, href: 'https://x.com/ansari_sultan07', label: 'Twitter' },
+    { icon: XLogo, href: 'https://x.com/ansari_sultan07', label: 'X (Twitter)' },
     { icon: Linkedin, href: 'https://www.linkedin.com/in/SultanSAnsari', label: 'LinkedIn' },
+    { icon: Globe, href: 'https://sultanansari.online', label: 'Portfolio' },
     { icon: Mail, href: 'mailto:funclexa.app@gmail.com', label: 'Email' }
   ];
 

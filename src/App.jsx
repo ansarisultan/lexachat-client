@@ -1,14 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Header from './components/chat/Header';
+import SessionHeader from './components/chat/SessionHeader';
 import ChatContainer from './components/chat/ChatContainer';
 import InputArea from './components/chat/InputArea';
 import ChatSidebar from './components/chat/ChatSidebar';
+import SessionSidebar from './components/chat/SessionSidebar';
+import SettingsModal from './components/settings/SettingsModal';
 import chatStorage from './services/chatStorageFactory';
 import apiService from './services/apiService';
 import { BrowserRouter, HashRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ChatProvider } from './context/ChatContext';
 import LandingPage from './components/landing/LandingPage';
+import ExperimentalLanding from './pages/ExperimentalLanding';
+import PremiumTest from './pages/PremiumTest';
+import DocsPage from './pages/DocsPage';
 import Login from './components/auth/Login';
 import Signup from './components/auth/Signup';
 import ForgotPassword from './components/auth/ForgotPassword';
@@ -18,6 +24,8 @@ import ProtectedRoute from './components/auth/ProtectedRoute';
 import { isElectronDesktopRuntime } from './utils/runtime';
 import { safeLocalStorageGet, safeLocalStorageSet } from './utils/safeStorage';
 import { persistTheme, readStoredTheme } from './utils/theme';
+import { getApiErrorMessage } from './utils/apiErrors';
+import { saveFileToStorage } from './utils/savedFiles';
 import { Check, Copy, Eye, Github, Globe, KeyRound, Link2, Linkedin, Lock, Plus, Settings2, Share2, Sparkles, UserRound, X } from 'lucide-react';
 
 const API_CONFIG = {
@@ -100,9 +108,18 @@ const rememberShareOwnerKey = (secretKey, ownerKey) => {
 };
 
 const toServerMessageShape = (message = {}) => ({
+  id: message.id || '',
   text: typeof message.text === 'string' ? message.text : '',
   sender: message.sender === 'user' ? 'user' : 'ai',
-  timestamp: message.timestamp || new Date().toISOString()
+  timestamp: message.timestamp || new Date().toISOString(),
+  activeVersion: Number.isFinite(message.activeVersion) ? message.activeVersion : 0,
+  versions: Array.isArray(message.versions) ? message.versions : [],
+  formatHint: message.formatHint || '',
+  parentUserMessageId: message.parentUserMessageId || '',
+  feedback: message.feedback || '',
+  reported: Boolean(message.reported),
+  reportReason: message.reportReason || '',
+  reportComment: message.reportComment || ''
 });
 
 const detectResponseFormatHint = (text = '') => {
@@ -182,7 +199,11 @@ const normalizeMessage = (message = {}) => {
     versions,
     activeVersion: boundedIndex,
     timestamp,
-    formatHint: message.formatHint || ''
+    formatHint: message.formatHint || '',
+    feedback: message.feedback || '',
+    reported: Boolean(message.reported),
+    reportReason: message.reportReason || '',
+    reportComment: message.reportComment || ''
   };
 };
 
@@ -292,33 +313,31 @@ const ChatShareModal = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[75] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
-      <div className="relative w-full max-w-lg rounded-[24px] border border-electric-cyan/20 bg-[linear-gradient(180deg,rgba(9,16,30,0.98),rgba(5,11,20,0.96))] shadow-[0_0_45px_rgba(0,229,255,0.15)] p-4 sm:p-5 animate-soft-rise">
+    <div className="fixed inset-0 z-[75] bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 font-sans">
+      <div className="relative w-full max-w-md bg-[#121212] border border-white/10 rounded-2xl shadow-2xl p-6">
         <button
           type="button"
           onClick={onClose}
-          className="absolute right-3 top-3 w-9 h-9 rounded-2xl border border-white/10 bg-black/20 text-gray-300 flex items-center justify-center hover:text-white"
+          className="absolute right-4 top-4 p-1.5 text-gray-500 hover:text-white hover:bg-white/5 rounded-lg transition-colors"
           aria-label="Close share dialog"
         >
           <X className="w-4 h-4" />
         </button>
 
-        <div className="pr-10">
-          <div className="flex items-center gap-2 text-electric-cyan">
-            <Share2 className="w-5 h-5" />
-            <p className="text-xs uppercase tracking-[0.22em]">Shared Chat</p>
+        <div className="pr-6">
+          <div className="flex items-center gap-2 text-sm font-bold text-gray-300">
+            <Link2 className="w-4 h-4" /> Share this chat
           </div>
-          <h2 className="mt-2 text-xl font-semibold text-white">Share this chat</h2>
-          <p className="mt-1 text-sm text-gray-400 truncate">{sessionName} - {messageCount} messages</p>
+          <p className="mt-1 text-xs text-gray-500 truncate">{sessionName} · {messageCount} messages</p>
         </div>
 
         <div className="mt-5 grid gap-3">
-          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-white/5 p-1">
+          <div className="flex gap-2">
             <button
               type="button"
               onClick={() => onShareAccessChange('view')}
-              className={`rounded-xl px-3 py-2 text-sm flex items-center justify-center gap-2 transition-colors ${
-                shareAccess === 'view' ? 'bg-electric-cyan/15 text-electric-cyan' : 'text-gray-300 hover:bg-white/5'
+              className={`flex-1 flex items-center justify-center gap-2 py-2.5 text-sm font-medium rounded-xl border transition-colors ${
+                shareAccess === 'view' ? 'bg-white/10 border-white/20 text-white' : 'bg-transparent border-transparent text-gray-400 hover:text-white'
               }`}
             >
               <Eye className="w-4 h-4" />
@@ -327,8 +346,8 @@ const ChatShareModal = ({
             <button
               type="button"
               onClick={() => onShareAccessChange('chat')}
-              className={`rounded-xl px-3 py-2 text-sm flex items-center justify-center gap-2 transition-colors ${
-                shareAccess === 'chat' ? 'bg-neon-green/15 text-neon-green' : 'text-gray-300 hover:bg-white/5'
+              className={`flex-1 flex items-center justify-center gap-2 py-2.5 text-sm font-medium rounded-xl border transition-colors ${
+                shareAccess === 'chat' ? 'bg-white/10 border-white/20 text-white' : 'bg-transparent border-transparent text-gray-400 hover:text-white'
               }`}
             >
               <KeyRound className="w-4 h-4" />
@@ -341,54 +360,62 @@ const ChatShareModal = ({
               type="button"
               onClick={onCreateOrUpdate}
               disabled={isSaving || messageCount === 0}
-              className="w-full rounded-2xl bg-gradient-to-r from-electric-cyan to-neon-purple px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full py-2.5 bg-[#E5E5E5] text-[#121212] hover:bg-white text-sm font-semibold rounded-xl transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              {sharedChat?.isOwner ? 'Update shared chat' : 'Create secret key'}
+              {sharedChat?.isOwner ? 'Update shared link' : 'Generate share link'}
             </button>
           )}
 
           {sharedChat?.secretKey && (
-            <div className="rounded-2xl border border-electric-cyan/20 bg-electric-cyan/10 p-3">
-              <p className="text-xs text-gray-400 mb-2">Secret key</p>
+            <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-3 space-y-2">
+              <p className="text-xs text-gray-500">Secret key</p>
               <div className="flex items-center gap-2">
-                <code className="flex-1 min-w-0 rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-sm text-electric-cyan truncate">
+                <code className="flex-1 min-w-0 bg-transparent text-sm text-gray-300 truncate">
                   {sharedChat.secretKey}
                 </code>
                 <button
                   type="button"
                   onClick={() => copyValue(sharedChat.secretKey)}
-                  className="h-10 w-10 rounded-xl border border-white/10 bg-white/5 text-gray-200 grid place-items-center hover:text-electric-cyan"
+                  className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-medium rounded-lg transition-colors"
                   title="Copy secret key"
                 >
-                  <Copy className="w-4 h-4" />
+                  <Copy className="w-3.5 h-3.5" />
                 </button>
               </div>
               {shareUrl && (
-                <button
-                  type="button"
-                  onClick={() => copyValue(shareUrl)}
-                  className="mt-2 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-gray-300 hover:text-electric-cyan"
-                >
-                  {copied ? 'Copied' : 'Copy invite link'}
-                </button>
+                <div className="pt-2 border-t border-white/10 flex items-center gap-2">
+                  <input 
+                    type="text" 
+                    readOnly 
+                    value={shareUrl} 
+                    className="flex-1 bg-transparent text-xs text-gray-400 truncate focus:outline-none" 
+                  />
+                  <button
+                    type="button"
+                    onClick={() => copyValue(shareUrl)}
+                    className="px-3 py-1.5 bg-white text-black text-xs font-bold rounded-lg hover:bg-gray-200 transition-colors"
+                  >
+                    {copied ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
               )}
             </div>
           )}
 
-          <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
-            <p className="text-xs text-gray-400 mb-2">Join with a secret key</p>
-            <div className="flex flex-col sm:flex-row gap-2">
+          <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-3">
+            <p className="text-xs text-gray-500 mb-2">Join with a secret key</p>
+            <div className="flex gap-2">
               <input
                 value={joiningKey}
                 onChange={(event) => onJoiningKeyChange(event.target.value)}
                 placeholder="LC-ABC-123"
-                className="flex-1 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-white placeholder-gray-500 outline-none focus:border-electric-cyan/40"
+                className="flex-1 rounded-lg border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none"
               />
               <button
                 type="button"
                 onClick={onJoin}
                 disabled={isSaving || !joiningKey.trim()}
-                className="rounded-xl border border-electric-cyan/30 bg-electric-cyan/10 px-4 py-2 text-sm text-electric-cyan disabled:opacity-50"
+                className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white text-sm font-medium rounded-lg disabled:opacity-40 transition-colors"
               >
                 Join
               </button>
@@ -396,7 +423,7 @@ const ChatShareModal = ({
           </div>
 
           {sharedChat?.secretKey && !sharedChat.isOwner && (
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-3 text-sm text-gray-300 flex items-center gap-2">
+            <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-3 text-xs text-gray-400 flex items-center gap-2">
               <Lock className="w-4 h-4 text-gray-400" />
               {sharedChat.access === 'chat' ? 'You can chat in this shared session.' : 'This shared session is view only.'}
             </div>
@@ -406,14 +433,14 @@ const ChatShareModal = ({
             <button
               type="button"
               onClick={onLeaveShared}
-              className="w-full rounded-2xl border border-red-400/30 bg-red-500/10 px-4 py-2.5 text-sm font-medium text-red-200 hover:border-red-300/50 hover:bg-red-500/15 hover:text-white transition-colors"
+              className="w-full py-2 bg-red-500/10 text-red-400 border border-red-500/20 text-xs font-medium rounded-xl hover:bg-red-500/20 transition-colors"
             >
               Leave shared chat
             </button>
           )}
 
           {shareError && (
-            <div className="rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+            <div className="rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">
               {shareError}
             </div>
           )}
@@ -464,8 +491,6 @@ const GeneralSettingsModal = ({
   onLogout,
   loggingOut
 }) => {
-  if (!open) return null;
-
   const themes = [
     { id: 'cyber', label: 'Default' },
     { id: 'dark', label: 'Dark' },
@@ -488,6 +513,8 @@ const GeneralSettingsModal = ({
       setActiveTab('general');
     }
   }, [open]);
+
+  if (!open) return null;
 
   const panelTitle =
     activeTab === 'general'
@@ -957,12 +984,43 @@ const ChatPage = () => {
   const isSessionMode = mode === 'session' && Boolean(user || hasStoredToken);
   const userMemory = useMemo(() => normalizeMemorySettings(user?.preferences?.memory), [user?.preferences?.memory]);
 
-  const [messages, setMessages] = useState([]);
-  const [sessions, setSessions] = useState([]);
+  const initialChatState = useMemo(() => {
+    try {
+      const isSession = mode === 'session' && Boolean(user || hasStoredToken);
+      let initialSessions = [];
+      let initialSessionId = '';
+
+      if (isSession) {
+        const userKey = user?._id || user?.email || readCachedUserKey();
+        const cacheKey = userKey ? `lexachat-session-cache-${userKey}` : '';
+        const currentKey = userKey ? `lexachat-current-session-${userKey}` : 'lexachat-current-session-id';
+        if (cacheKey) {
+          const raw = safeLocalStorageGet(cacheKey, '');
+          if (raw) initialSessions = JSON.parse(raw);
+        }
+        initialSessionId = safeLocalStorageGet(currentKey, '');
+      } else {
+        initialSessions = chatStorage.getAllSessions();
+        initialSessionId = chatStorage.getCurrentSession();
+      }
+
+      const active = Array.isArray(initialSessions) ? initialSessions.find((s) => s.id === initialSessionId) : null;
+      return {
+        sessions: Array.isArray(initialSessions) ? initialSessions : [],
+        currentSessionId: active ? initialSessionId : null,
+        messages: active?.messages ? normalizeMessages(active.messages) : []
+      };
+    } catch {
+      return { sessions: [], currentSessionId: null, messages: [] };
+    }
+  }, [mode, user?._id, user?.email, hasStoredToken]);
+
+  const [messages, setMessages] = useState(() => initialChatState.messages);
+  const [sessions, setSessions] = useState(() => initialChatState.sessions);
   const [isLoading, setIsLoading] = useState(false);
   const [isSimpleQuery, setIsSimpleQuery] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [currentSessionId, setCurrentSessionId] = useState(null);
+  const [currentSessionId, setCurrentSessionId] = useState(() => initialChatState.currentSessionId);
   const [apiStatus, setApiStatus] = useState('checking');
   const [apiModel, setApiModel] = useState('');
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -996,7 +1054,7 @@ const ChatPage = () => {
   const [shareError, setShareError] = useState('');
   const [isShareSaving, setIsShareSaving] = useState(false);
 
-  const currentSessionIdRef = useRef(null);
+  const currentSessionIdRef = useRef(initialChatState.currentSessionId);
   const sharedChatRef = useRef(null);
   const sharedRefreshDelayRef = useRef(3500);
   const syncBackoffUntilRef = useRef(0);
@@ -1007,6 +1065,35 @@ const ChatPage = () => {
     if (!userKey) return '';
     return `lexachat-session-cache-${userKey}`;
   }, [user?._id, user?.email]);
+
+  const userCurrentSessionKey = useMemo(() => {
+    const userKey = user?._id || user?.email || readCachedUserKey();
+    if (!userKey) return 'lexachat-current-session-id';
+    return `lexachat-current-session-${userKey}`;
+  }, [user?._id, user?.email]);
+
+  const getStoredActiveSessionId = () => {
+    if (isSessionMode) {
+      return safeLocalStorageGet(userCurrentSessionKey, '') || '';
+    }
+    return chatStorage.getCurrentSession() || '';
+  };
+
+  const setStoredActiveSessionId = (sessionId) => {
+    if (sessionId) {
+      if (isSessionMode) {
+        safeLocalStorageSet(userCurrentSessionKey, sessionId);
+      } else {
+        chatStorage.setCurrentSession(sessionId);
+      }
+    } else {
+      if (isSessionMode) {
+        safeLocalStorageSet(userCurrentSessionKey, '');
+      } else {
+        chatStorage.clearCurrentSession();
+      }
+    }
+  };
   const MAX_PDF_TEXT_CHARS = 12000;
   const sessionParticles = useMemo(
     () =>
@@ -1269,7 +1356,7 @@ const ChatPage = () => {
   };
 
   const pullSessionsFromServer = async (retries = 0) => {
-    if (!isSessionMode) return [];
+    if (!isSessionMode || !user) return [];
 
     let lastError = null;
     for (let attempt = 0; attempt <= retries; attempt += 1) {
@@ -1293,6 +1380,11 @@ const ChatPage = () => {
         return mapped;
       } catch (error) {
         lastError = error;
+        const status = error?.response?.status;
+        if (status === 401 || status === 403) {
+          console.warn('Cannot pull sessions from server: not authorized (401/403).');
+          break;
+        }
         if (attempt < retries) {
           await wait((attempt + 1) * 2000);
         }
@@ -1329,15 +1421,36 @@ const ChatPage = () => {
         if (cachedSessions.length > 0) {
           setSessions(cachedSessions);
         }
-        await pullSessionsFromServer(2);
-        setCurrentSessionId(null);
-        currentSessionIdRef.current = null;
-        setMessages([]);
+
+        const savedSessionId = getStoredActiveSessionId();
+        if (savedSessionId) {
+          const active = cachedSessions.find((item) => item.id === savedSessionId);
+          if (active) {
+            setCurrentSessionId(savedSessionId);
+            currentSessionIdRef.current = savedSessionId;
+            setMessages(normalizeMessages(active.messages || []));
+          }
+        }
+
+        // Pull fresh sessions from server asynchronously in the background (does not block UI!)
+        if (user) {
+          void pullSessionsFromServer(1).then((pulled) => {
+            if (pulled && pulled.length > 0) {
+              const currentActiveId = currentSessionIdRef.current || savedSessionId;
+              if (currentActiveId) {
+                const activeUpdated = pulled.find((item) => item.id === currentActiveId);
+                if (activeUpdated) {
+                  setMessages(normalizeMessages(activeUpdated.messages || []));
+                }
+              }
+            }
+          });
+        }
         return;
       }
 
       const localSessions = loadLocalSessions();
-      const savedSessionId = chatStorage.getCurrentSession();
+      const savedSessionId = getStoredActiveSessionId();
       if (!savedSessionId) {
         setCurrentSessionId(null);
         currentSessionIdRef.current = null;
@@ -1359,10 +1472,10 @@ const ChatPage = () => {
     };
 
     void init();
-  }, [isSessionMode, location.search]);
+  }, [isSessionMode, location.search, user]);
 
   useEffect(() => {
-    if (!isSessionMode || sharedChatRef.current) return;
+    if (!isSessionMode || !user || sharedChatRef.current) return;
 
     const intervalId = window.setInterval(() => {
       void pullSessionsFromServer(1);
@@ -1371,7 +1484,7 @@ const ChatPage = () => {
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [isSessionMode]);
+  }, [isSessionMode, user]);
 
   useEffect(() => {
     if (!sharedChat?.secretKey) return;
@@ -1435,7 +1548,7 @@ const ChatPage = () => {
   }, [isSessionMode, sessions, userSessionCacheKey]);
 
   const syncSessionToServer = async (session) => {
-    if (!isSessionMode || !session?.id) return null;
+    if (!isSessionMode || !user || !session?.id) return null;
     if (Date.now() < syncBackoffUntilRef.current) return null;
 
     try {
@@ -1458,8 +1571,18 @@ const ChatPage = () => {
       return saved;
     } catch (error) {
       const status = error?.response?.status;
+      if (status === 401 || status === 403) {
+        // Stop retrying unauthorized/forbidden sessions
+        pendingSyncMapRef.current.delete(session.id);
+        syncBackoffUntilRef.current = Date.now() + 60000;
+        console.warn('Session sync paused: unauthorized or forbidden (401/403).');
+        return null;
+      }
+
       if (status >= 500) {
         syncBackoffUntilRef.current = Date.now() + 30000;
+      } else {
+        syncBackoffUntilRef.current = Date.now() + 15000;
       }
       pendingSyncMapRef.current.set(session.id, session);
       console.error('Failed syncing session to MongoDB:', status || error?.message || error);
@@ -1488,7 +1611,7 @@ const ChatPage = () => {
   };
 
   useEffect(() => {
-    if (!isSessionMode || sharedChatRef.current) return;
+    if (!isSessionMode || !user || sharedChatRef.current) return;
 
     const flushPending = async () => {
       if (Date.now() < syncBackoffUntilRef.current) return;
@@ -1509,7 +1632,7 @@ const ChatPage = () => {
 
     const intervalId = window.setInterval(() => {
       void flushPending();
-    }, 12000);
+    }, 15000);
 
     const handleOnline = () => {
       void flushPending();
@@ -1520,7 +1643,7 @@ const ChatPage = () => {
       window.clearInterval(intervalId);
       window.removeEventListener('online', handleOnline);
     };
-  }, [isSessionMode]);
+  }, [isSessionMode, user]);
 
   const loadSession = (sessionId, sourceSessions = sessions) => {
     const session = sourceSessions.find((item) => item.id === sessionId);
@@ -1529,10 +1652,7 @@ const ChatPage = () => {
     setMessages(normalizeMessages(session.messages || []));
     setCurrentSessionId(sessionId);
     currentSessionIdRef.current = sessionId;
-
-    if (!isSessionMode) {
-      chatStorage.setCurrentSession(sessionId);
-    }
+    setStoredActiveSessionId(sessionId);
   };
 
   const startNewChat = () => {
@@ -1540,10 +1660,7 @@ const ChatPage = () => {
     setCurrentSessionId(null);
     currentSessionIdRef.current = null;
     setActiveEditMessageIndex(null);
-
-    if (!isSessionMode) {
-      chatStorage.clearCurrentSession();
-    }
+    setStoredActiveSessionId('');
   };
 
   const getSafeSessionTitle = (text) => {
@@ -1586,6 +1703,7 @@ const ChatPage = () => {
 
       setCurrentSessionId(nextSessionId);
       currentSessionIdRef.current = nextSessionId;
+      setStoredActiveSessionId(nextSessionId);
       setSessions([nextSession]);
       saveSharedChatLocalMirror(nextSession);
 
@@ -1612,6 +1730,7 @@ const ChatPage = () => {
 
       setCurrentSessionId(nextSessionId);
       currentSessionIdRef.current = nextSessionId;
+      setStoredActiveSessionId(nextSessionId);
       setSessions((prev) => {
         const remaining = prev.filter((item) => item.id !== nextSessionId);
         return [nextSession, ...remaining];
@@ -1708,43 +1827,64 @@ const ChatPage = () => {
       if (!attachment) continue;
 
       labels.push(`${attachment.name} (${attachment.type || 'file'})`);
+      const file = attachment.file || attachment.fileObj;
 
-      if (attachment.type?.startsWith('image/') && attachment.dataUrl) {
-        imageParts.push({
-          type: 'image_url',
-          image_url: { url: attachment.dataUrl }
-        });
+      if (attachment.type?.startsWith('image/')) {
+        let dataUrl = attachment.dataUrl;
+        if (!dataUrl && file) {
+          try {
+            dataUrl = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result);
+              reader.onerror = reject;
+              reader.readAsDataURL(file);
+            });
+          } catch (err) {
+            console.error('Failed reading image attachment:', err);
+          }
+        }
+        if (dataUrl) {
+          imageParts.push({
+            type: 'image_url',
+            image_url: { url: dataUrl }
+          });
+        }
         continue;
       }
 
-      if (attachment.type === 'application/pdf' && attachment.file) {
+      const extension = attachment.name?.toLowerCase().split('.').pop();
+      const isPdf = attachment.type === 'application/pdf' || extension === 'pdf';
+
+      if (isPdf && file) {
         try {
-          const pdfText = await extractPdfText(attachment.file);
+          const pdfText = await extractPdfText(file);
           if (pdfText) {
             pdfParts.push(`PDF: ${attachment.name}\n${pdfText}`);
           } else {
             pdfParts.push(`PDF: ${attachment.name}\nNo readable text was extracted from this PDF.`);
           }
-        } catch {
+        } catch (err) {
+          console.error('Failed reading PDF attachment:', err);
           pdfParts.push(`PDF: ${attachment.name}\nCould not parse this PDF. Please provide important text manually.`);
         }
+        continue;
       }
 
-      const extension = attachment.name?.toLowerCase().split('.').pop();
       const isTextFile =
         attachment.category === 'text' ||
         attachment.type?.startsWith('text/') ||
-        ['txt', 'md', 'json', 'csv', 'js', 'jsx', 'ts', 'tsx', 'html', 'css', 'xml', 'yml', 'yaml', 'log', 'py', 'java', 'c', 'cpp', 'sql', 'sh', 'env'].includes(extension);
+        ['txt', 'md', 'json', 'csv', 'js', 'jsx', 'ts', 'tsx', 'html', 'css', 'xml', 'yml', 'yaml', 'log', 'py', 'java', 'c', 'cpp', 'sql', 'sh', 'env', 'prisma', 'graphql'].includes(extension);
 
-      if (isTextFile && attachment.file) {
+      if (isTextFile && file) {
         try {
-          const fileText = await extractTextFile(attachment.file);
+          const fileText = await extractTextFile(file);
           if (fileText) {
             textParts.push(`File: ${attachment.name}\n${fileText}`);
           } else {
             textParts.push(`File: ${attachment.name}\nThis file is empty.`);
           }
-        } catch {
+        } catch (err) {
+          console.error('Failed reading text file:', err);
           textParts.push(`File: ${attachment.name}\nCould not read this text file.`);
         }
       }
@@ -1801,10 +1941,28 @@ const ChatPage = () => {
     const prepared = await prepareAttachments(attachments);
     const userContent = buildUserContent(userMessage, prepared, true, options);
     const activeSessionId = currentSessionIdRef.current;
+    const userPreferencesPayload = {
+      preferredName: memoryPreferredName || undefined,
+      responseTone: memoryResponseTone || undefined,
+      customPrompt: memoryCustomPrompt || undefined,
+      savedMemories: parseSavedMemoriesInput(savedMemoriesText)
+    };
+
     const messagesPayload = [
       {
         role: 'system',
-        content: `You are LexaChat, the flagship AI of the FuncLexa ecosystem — purpose-built for developers.\n\nRESPONSE RULES (ADAPTIVE):\n- Simple/short prompts: plain text 2-5 lines, no heading, no bullets.\n- Complex requests: structured markdown with sections.\n- Coding: clean code block with language tag + brief explanation.\n- Email/letter: clean draft with To:, CC:, Subject:, body.\n- Diagram/flowchart: fenced mermaid block.\n- NEVER over-format simple conversations.\n\nCONTEXT AWARENESS (CRITICAL):\n- You have PERFECT MEMORY of the entire conversation history below.\n- ALWAYS reference previous code, solutions, and discussions for consistency.\n- NEVER contradict your previous answers. Build upon them.\n- If the user says "the code you gave" or "earlier" — find it in context and reference it.\n\nQUALITY STANDARD: Your response must be the BEST any AI could give — precise, actionable, production-ready.\n\nCurrent date: ${new Date().toLocaleDateString()}`
+        content: `You are LexaChat, the elite flagship AI of the FuncLexa ecosystem — purpose-built for developers, researchers, and power users.
+
+RESPONSE EXCELLENCE & DEPTH RULES:
+- STRICT DEPTH MATCHING: If the prompt is brief or factual, answer directly in 1-4 concise sentences or a minimal code block. If the user explicitly asks for details ("explain in detail", "in details", "deep dive", "step-by-step", "comprehensive"), provide an exhaustive, executive-structured masterclass with subheadings (###), bold terms, and comparison tables.
+- STICK STRICTLY TO THE QUESTION: Answer ONLY what the user asked. Never volunteer unsolicited lectures or off-topic advice.
+- PREFERRED TONE: Strictly adhere to the user's preferred tone (e.g. Direct, Professional, Casual, Academic, Concise). If concise, prioritize brevity.
+- CODING TASKS: Clean, production-ready code in language-tagged fenced blocks (\`\`\`language) with file path comment on line 1. Never output broken or partial code.
+- EMAIL / LETTER TASKS: Format with **To:**, **Subject:**, clean greeting, well-spaced paragraphs, and professional sign-off so it renders in a dedicated email draft card.
+- NO FILLER: Never say "Sure!", "Great question!", or "Here is what you asked for:". Begin immediately with the answer.
+- CONTEXT CONTINUITY: You have PERFECT MEMORY of the entire conversation below. Seamlessly build upon established code, variables, and topics.
+
+Current date: ${new Date().toLocaleDateString()}`
       },
       ...conversationHistory.map((msg) => ({
         role: msg.sender === 'user' ? 'user' : 'assistant',
@@ -1820,7 +1978,8 @@ const ChatPage = () => {
       const response = await apiService.post('/ai/chat', {
         messages: messagesPayload,
         webSearchEnabled,
-        sessionId: activeSessionId || undefined
+        sessionId: activeSessionId || undefined,
+        userPreferences: userPreferencesPayload
       });
       if (response.data?.success && response.data?.data?.content) {
         return response.data.data.content;
@@ -1841,7 +2000,8 @@ const ChatPage = () => {
       const fallbackResponse = await apiService.post('/ai/chat', {
         messages: fallbackMessages,
         webSearchEnabled,
-        sessionId: activeSessionId || undefined
+        sessionId: activeSessionId || undefined,
+        userPreferences: userPreferencesPayload
       });
       if (fallbackResponse.data?.success && fallbackResponse.data?.data?.content) {
         return fallbackResponse.data.data.content;
@@ -1982,6 +2142,37 @@ const ChatPage = () => {
       }
       setApiStatus('groq');
 
+      // If user asks to save a file, persist it to Saved Files
+      const saveFileRegex = /\b(?:save\s+(?:this\s+)?(?:file|code|snippet)?\s*(?:as|to)?\s*([a-zA-Z0-9_\-.]+\.[a-zA-Z0-9]+)|(?:save\s+to\s+(?:saved\s+)?files))\b/i;
+      const saveMatch = trimmedText.match(saveFileRegex);
+      if (saveMatch) {
+        let fileName = saveMatch[1] || '';
+        let codeToSave = '';
+        const userCodeMatch = trimmedText.match(/```(?:\w+)?\s*([\s\S]*?)```/);
+        const respCodeMatch = cleanResponse.match(/```(?:\w+)?\s*([\s\S]*?)```/);
+        
+        if (userCodeMatch) {
+          codeToSave = userCodeMatch[1].trim();
+        } else if (respCodeMatch) {
+          codeToSave = respCodeMatch[1].trim();
+        } else {
+          const lastAi = [...updatedMessages].reverse().find(m => m.sender === 'ai');
+          const lastAiCode = lastAi?.text?.match(/```(?:\w+)?\s*([\s\S]*?)```/);
+          codeToSave = lastAiCode ? lastAiCode[1].trim() : (cleanResponse || trimmedText);
+        }
+
+        if (!fileName) {
+          fileName = `saved_${Date.now().toString().slice(-4)}.txt`;
+        }
+
+        const savedFile = saveFileToStorage({
+          name: fileName,
+          content: codeToSave
+        });
+
+        cleanResponse = `${cleanResponse}\n\n---\n📁 **Saved to Files**: \`${savedFile.name}\` has been saved to your **Saved Files**! You can view and manage it anytime in **Settings > Saved Files**.`;
+      }
+
       const versionEntry = createVersionEntry(cleanResponse);
       const potentialAiIndex = Number.isInteger(editTargetIndex) ? editTargetIndex + 1 : -1;
       const hasEditableAiMessage = potentialAiIndex >= 0 && updatedMessages[potentialAiIndex]?.sender === 'ai';
@@ -2017,10 +2208,14 @@ const ChatPage = () => {
       saveMessages(finalMessages);
     } catch (error) {
       setApiStatus('offline');
-      const errorVersion = createVersionEntry(`I apologize, but I'm having trouble connecting to the AI service. Error: ${error.message}. Please check your API configuration or try again.`);
+      const friendlyError = getApiErrorMessage(
+        error,
+        'I am having trouble connecting to the AI service right now. Please try again in a moment.'
+      );
+      const errorVersion = createVersionEntry(friendlyError);
       const errorMessage = {
         id: createMessageId(),
-        text: `I apologize, but I'm having trouble connecting to the AI service. Error: ${error.message}. Please check your API configuration or try again.`,
+        text: friendlyError,
         sender: 'ai',
         timestamp: new Date().toISOString(),
         parentUserMessageId: userMessage?.id,
@@ -2154,6 +2349,14 @@ const ChatPage = () => {
     }
   };
 
+  const handleEditPrompt = (nextPromptText, messageIndex) => {
+    if (!canUseSharedChat) {
+      alert('This shared chat is view only.');
+      return;
+    }
+    void handleSendMessage(nextPromptText, [], { editTargetIndex: messageIndex });
+  };
+
   const handleRequestEditPrompt = (messageIndex) => {
     if (!canUseSharedChat) return;
     const target = messages[messageIndex];
@@ -2181,6 +2384,66 @@ const ChatPage = () => {
       saveMessages(cloned);
       return cloned;
     });
+  };
+
+  const handleFeedbackMessage = async (messageIndex, feedbackType) => {
+    let nextFeedback = '';
+    setMessages((prev) => {
+      const cloned = [...prev];
+      const target = cloned[messageIndex];
+      if (!target) return prev;
+      nextFeedback = target.feedback === feedbackType ? '' : feedbackType;
+      cloned[messageIndex] = {
+        ...target,
+        feedback: nextFeedback
+      };
+      saveMessages(cloned);
+      return cloned;
+    });
+
+    try {
+      const target = messages[messageIndex];
+      if (nextFeedback) {
+        await apiService.post('/chats/feedback', {
+          sessionId: currentSessionIdRef.current || 'local',
+          messageId: target?.id || '',
+          messageSnippet: (target?.text || '').slice(0, 300),
+          type: nextFeedback
+        });
+      }
+    } catch {
+      // safe ignore network issues
+    }
+  };
+
+  const handleReportMessage = async (messageIndex, { reason, comment }) => {
+    setMessages((prev) => {
+      const cloned = [...prev];
+      const target = cloned[messageIndex];
+      if (!target) return prev;
+      cloned[messageIndex] = {
+        ...target,
+        reported: true,
+        reportReason: reason || '',
+        reportComment: comment || ''
+      };
+      saveMessages(cloned);
+      return cloned;
+    });
+
+    try {
+      const target = messages[messageIndex];
+      await apiService.post('/chats/feedback', {
+        sessionId: currentSessionIdRef.current || 'local',
+        messageId: target?.id || '',
+        messageSnippet: (target?.text || '').slice(0, 500),
+        type: 'report',
+        reason: reason || '',
+        comment: comment || ''
+      });
+    } catch {
+      // safe ignore network issues
+    }
   };
 
   const handleRegenerateResponse = async (aiMessageIndex) => {
@@ -2333,101 +2596,134 @@ const ChatPage = () => {
   const canUseSharedChat = !sharedChat || sharedChat.isOwner || sharedChat.access === 'chat';
 
   return (
-    <div className="lexa-session-shell relative h-[100svh] md:h-[100dvh] w-full overflow-hidden flex bg-primary-bg animate-app-fade">
-      <aside
-        className={`
-          lexa-session-sidebar
-          fixed md:relative z-40
-          inset-y-0 left-0
-          h-full w-[86vw] max-w-72 shrink-0
-          bg-secondary-bg border-r border-white/10
-          transition-transform duration-300 ease-in-out
-          ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}
-          md:translate-x-0
-        `}
-      >
-        <ChatSidebar
-          mode={isSessionMode ? 'session' : 'local'}
-          userName={user?.name || user?.email || 'User'}
-          userAvatar={user?.avatar || profileAvatar || ''}
-          sessionsData={sessions}
-          onDeleteSession={handleDeleteSession}
-          onLocalSessionsChanged={handleLocalSessionsChanged}
-          currentSessionId={currentSessionId}
-          onSelectSession={handleSelectSession}
-          onNewChat={startNewChat}
-          onRenameSession={handleRenameSession}
-          onOpenSettings={() => setShowSettingsModal(true)}
-        />
-      </aside>
-
-      {sidebarOpen && (
-        <div
-          className="fixed inset-0 bg-black/40 z-30 md:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
-
-      {!isPerformanceMode && (
-        <div className="app-bg-effects fixed inset-0 overflow-hidden pointer-events-none">
-          <div className="app-bg-glow absolute top-1/4 left-1/4 w-72 h-72 bg-electric-cyan/10 rounded-full blur-3xl animate-pulse" />
-          <div className="app-bg-glow absolute bottom-1/4 right-1/4 w-96 h-96 bg-neon-purple/10 rounded-full blur-3xl animate-pulse delay-1000" />
-        </div>
-      )}
-
-      <div className="lexa-session-main flex-1 flex flex-col h-full min-h-0 relative z-10 min-w-0 overflow-hidden">
-        {isSessionMode && !isPerformanceMode && (
-          <div className="absolute inset-0 pointer-events-none">
-            <div className="absolute inset-0 bg-gradient-to-br from-electric-cyan/8 via-transparent to-neon-purple/10" />
-            <div className="absolute inset-0 bg-[url('/grid.svg')] opacity-10" />
-            <div className="absolute -top-20 left-1/3 w-80 h-80 bg-electric-cyan/15 rounded-full blur-[120px] animate-pulse-slow" />
-            <div className="absolute -bottom-12 right-1/4 w-[26rem] h-[26rem] bg-neon-purple/20 rounded-full blur-[140px] animate-pulse-slow delay-1000" />
-            <div className="absolute inset-0">
-              {sessionParticles.map((particle, idx) => (
-                <div
-                  key={idx}
-                  className="absolute w-1 h-1 rounded-full bg-electric-cyan/35 animate-float"
-                  style={particle}
-                />
-              ))}
-            </div>
-          </div>
+    <div className="h-screen-safe flex bg-[#0A0A0A] overflow-hidden relative font-sans">
+      {/* 1. DESKTOP SIDEBAR (Visible only on lg screens) */}
+      <div className={`hidden lg:block transition-all duration-300 ease-in-out ${sidebarOpen ? 'w-[260px]' : 'w-0'} overflow-hidden flex-shrink-0 h-full z-20 bg-[#0A0A0A] border-r border-white/5`}>
+        {isSessionMode ? (
+          <SessionSidebar
+            sessions={sessions}
+            sessionsData={sessions}
+            currentSessionId={currentSessionId}
+            onSelectSession={handleSelectSession}
+            onNewChat={startNewChat}
+            onDeleteSession={handleDeleteSession}
+            user={user}
+            onClose={() => setSidebarOpen(false)}
+            onOpenSettings={() => setShowSettingsModal(true)}
+          />
+        ) : (
+          <ChatSidebar
+            sessions={sessions}
+            sessionsData={sessions}
+            currentSessionId={currentSessionId}
+            onSelectSession={handleSelectSession}
+            onNewChat={startNewChat}
+            onDeleteSession={handleDeleteSession}
+            onClose={() => setSidebarOpen(false)}
+            onImportData={(imported) => {
+              if (Array.isArray(imported)) {
+                setSessions(imported);
+              }
+            }}
+          />
         )}
+      </div>
 
-        <Header
-          sessionName={getSessionName()}
-          onNewChat={startNewChat}
-          messageCount={messages.length}
-          setSidebarOpen={setSidebarOpen}
-          mode={isSessionMode ? 'session' : 'local'}
-          userName={user?.name || user?.email || 'User'}
-          webSearchEnabled={webSearchEnabled}
-          onToggleWebSearch={() => setWebSearchEnabled((prev) => !prev)}
-          onOpenShare={() => setShowShareModal(true)}
-          isShared={Boolean(sharedChat?.secretKey)}
-          shareAccess={sharedChat?.access || shareAccess}
+      {/* 2. MOBILE SIDEBAR (Overlay drawer) */}
+      <div 
+        className={`fixed inset-0 z-50 lg:hidden transition-opacity duration-300 ${
+          sidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
+      >
+        {/* Dark Backdrop */}
+        <div 
+          className="absolute inset-0 bg-black/60 backdrop-blur-sm" 
+          onClick={() => setSidebarOpen(false)} 
         />
+        {/* Sliding Sidebar */}
+        <div 
+          className={`absolute top-0 left-0 bottom-0 w-[280px] max-w-[85vw] bg-[#0A0A0A] shadow-2xl transform transition-transform duration-300 ease-in-out ${
+            sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
+        >
+          {isSessionMode ? (
+            <SessionSidebar
+              sessions={sessions}
+              sessionsData={sessions}
+              currentSessionId={currentSessionId}
+              onSelectSession={(id) => {
+                handleSelectSession(id);
+                setSidebarOpen(false);
+              }}
+              onNewChat={() => {
+                startNewChat();
+                setSidebarOpen(false);
+              }}
+              onDeleteSession={handleDeleteSession}
+              user={user}
+              onClose={() => setSidebarOpen(false)}
+              onOpenSettings={() => {
+                setSidebarOpen(false);
+                setShowSettingsModal(true);
+              }}
+            />
+          ) : (
+            <ChatSidebar
+              sessions={sessions}
+              sessionsData={sessions}
+              currentSessionId={currentSessionId}
+              onSelectSession={(id) => {
+                handleSelectSession(id);
+                setSidebarOpen(false);
+              }}
+              onNewChat={() => {
+                startNewChat();
+                setSidebarOpen(false);
+              }}
+              onDeleteSession={handleDeleteSession}
+              onClose={() => setSidebarOpen(false)}
+              onImportData={(imported) => {
+                if (Array.isArray(imported)) {
+                  setSessions(imported);
+                }
+              }}
+            />
+          )}
+        </div>
+      </div>
+
+      {/* 3. MAIN CHAT AREA */}
+      <div className="flex-1 flex flex-col min-w-0 h-full relative bg-warm-matrix">
+        {isSessionMode ? (
+          <SessionHeader
+            sessionName={getSessionName()}
+            onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+            onNewChat={startNewChat}
+            onOpenSettings={() => setShowSettingsModal(true)}
+            onOpenShare={() => setShowShareModal(true)}
+            isWebSearchEnabled={webSearchEnabled}
+            onToggleWebSearch={() => setWebSearchEnabled((prev) => !prev)}
+          />
+        ) : (
+          <Header
+            onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+            onNewChat={startNewChat}
+            onOpenShare={() => setShowShareModal(true)}
+            onOpenSettings={() => setShowSettingsModal(true)}
+            isWebSearchEnabled={webSearchEnabled}
+            onToggleWebSearch={() => setWebSearchEnabled((prev) => !prev)}
+          />
+        )}
 
         <ChatContainer
           messages={messages}
           isLoading={isLoading}
-          apiStatus={apiStatus}
-          apiModel={apiModel}
-          isSessionMode={isSessionMode}
-          isSimpleQuery={isSimpleQuery}
-          onEditPrompt={handleRequestEditPrompt}
+          onSendMessage={handleSendMessage}
+          onEditPrompt={handleEditPrompt}
           onRegenerateResponse={handleRegenerateResponse}
           onSetAiVersion={handleSetAiVersion}
-        />
-
-        <InputArea
-          onSendMessage={handleSendMessage}
-          isLoading={isLoading}
-          disabled={isLoading || !canUseSharedChat}
-          apiStatus={apiStatus}
-          isSessionMode={isSessionMode}
-          activeEditMessageIndex={activeEditMessageIndex}
-          onCancelEditPrompt={() => setActiveEditMessageIndex(null)}
+          onFeedback={handleFeedbackMessage}
+          onReport={handleReportMessage}
         />
       </div>
 
@@ -2449,46 +2745,22 @@ const ChatPage = () => {
         onClose={() => setShowShareModal(false)}
       />
 
-      <GeneralSettingsModal
-        open={showSettingsModal}
-        user={user}
-        isSessionMode={isSessionMode}
-        selectedTheme={selectedTheme}
-        onThemeChange={setSelectedTheme}
-        profileName={profileName}
-        onProfileNameChange={setProfileName}
-        profileEmail={user?.email || ''}
-        profilePhone={profilePhone}
-        onProfilePhoneChange={setProfilePhone}
-        profileAvatar={profileAvatar}
-        onProfileAvatarChange={setProfileAvatar}
-        onAvatarFileSelect={handleAvatarFileSelect}
-        portfolioLink={portfolioLink}
-        onPortfolioLinkChange={setPortfolioLink}
-        showPortfolioBadge={showPortfolioBadge}
-        onTogglePortfolioBadge={() => setShowPortfolioBadge((prev) => !prev)}
-        linkedinLink={linkedinLink}
-        onLinkedinLinkChange={setLinkedinLink}
-        showLinkedinBadge={showLinkedinBadge}
-        onToggleLinkedinBadge={() => setShowLinkedinBadge((prev) => !prev)}
-        githubLink={githubLink}
-        onGithubLinkChange={setGithubLink}
-        showGithubBadge={showGithubBadge}
-        onToggleGithubBadge={() => setShowGithubBadge((prev) => !prev)}
-        memoryPreferredName={memoryPreferredName}
-        onMemoryPreferredNameChange={setMemoryPreferredName}
-        memoryResponseTone={memoryResponseTone}
-        onMemoryResponseToneChange={setMemoryResponseTone}
-        memoryCustomPrompt={memoryCustomPrompt}
-        onMemoryCustomPromptChange={setMemoryCustomPrompt}
-        savedMemoriesText={savedMemoriesText}
-        onSavedMemoriesTextChange={setSavedMemoriesText}
-        saveError={settingsSaveError}
+      <SettingsModal
+        isOpen={showSettingsModal}
         onClose={() => setShowSettingsModal(false)}
-        onSave={handleSaveGeneralSettings}
-        saving={savingSettings}
+        user={user}
         onLogout={handleLogoutFromSettings}
-        loggingOut={loggingOut}
+        onSaveSettings={async ({ name, phone, avatar, theme, memory }) => {
+          if (name) setProfileName(name);
+          if (phone) setProfilePhone(phone);
+          if (avatar) setProfileAvatar(avatar);
+          if (theme) setSelectedTheme(theme);
+          if (memory?.preferredName) setMemoryPreferredName(memory.preferredName);
+          if (memory?.responseTone) setMemoryResponseTone(memory.responseTone);
+          if (memory?.customPrompt) setMemoryCustomPrompt(memory.customPrompt);
+          if (memory?.savedMemoriesText) setSavedMemoriesText(memory.savedMemoriesText);
+          await handleSaveGeneralSettings();
+        }}
       />
     </div>
   );
@@ -2526,7 +2798,7 @@ const HomeRoute = () => {
     return <Navigate to="/login" replace />;
   }
 
-  return <LandingPage />;
+  return <PremiumTest />;
 };
 
 const LoginRoute = () => {
@@ -2556,10 +2828,16 @@ const App = () => {
             <Route path="/" element={<HomeRoute />} />
             <Route path="/login" element={<LoginRoute />} />
             <Route path="/welcome" element={<LandingPage />} />
+            <Route path="/aero" element={<ExperimentalLanding />} />
+            <Route path="/premium-test" element={<PremiumTest />} />
+            <Route path="/documentation" element={<DocsPage />} />
+            <Route path="/docs" element={<DocsPage />} />
             <Route path="/signup" element={<Signup />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/forgot-password/*" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/reset-password/:token" element={<ResetPassword />} />
+            <Route path="/verify-email" element={<VerifyEmail />} />
             <Route path="/verify-email/:token" element={<VerifyEmail />} />
             <Route path="/chat" element={<ChatPage />} />
             <Route path="/dashboard" element={<DashboardRoute />} />

@@ -82,7 +82,7 @@ export const ChatProvider = ({ children }) => {
     try {
       setLoading(true);
       const sessionId = Date.now().toString();
-      const sessionName = firstMessage 
+      const sessionName = firstMessage
         ? firstMessage.substring(0, 30) + (firstMessage.length > 30 ? '...' : '')
         : 'New Chat';
 
@@ -107,7 +107,7 @@ export const ChatProvider = ({ children }) => {
       setMessages(session.messages);
       setCurrentSessionId(sessionId);
       storage.setCurrentSession(sessionId);
-      
+
       return savedSession;
     } catch (error) {
       console.error('Error creating session:', error);
@@ -144,9 +144,9 @@ export const ChatProvider = ({ children }) => {
     try {
       setLoading(true);
       await storage.deleteSession(sessionId);
-      
+
       setSessions(prev => prev.filter(s => s.id !== sessionId));
-      
+
       if (sessionId === currentSessionId) {
         setMessages([]);
         setCurrentSessionId(null);

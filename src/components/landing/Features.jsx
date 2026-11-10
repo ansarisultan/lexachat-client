@@ -5,7 +5,6 @@ import {
   Shield, 
   Zap, 
   Globe, 
-  Cpu,
   Lock,
   Cloud,
   Sparkles
@@ -52,14 +51,6 @@ const Features = () => {
   color: 'from-neon-purple/20 to-electric-cyan/5',
   border: 'border-neon-purple/20',
   iconColor: 'text-neon-purple'
-},
-{
-  icon: Cpu,
-  title: 'Modular AI Architecture',
-  description: 'Structured backend design allows flexible integration of AI providers, scalable API expansion, and future feature enhancements.',
-  color: 'from-neon-green/20 to-electric-cyan/5',
-  border: 'border-neon-green/20',
-  iconColor: 'text-neon-green'
 }
 
   ];

@@ -2,6 +2,178 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer base {
+  html { scroll-behavior: smooth; scroll-padding-top: 90px; overflow-y: scroll; }
+  body { @apply bg-[#FAF9F6] text-navy-900 font-sans antialiased overflow-x-hidden; }
+}
+
+.bg-warm-aura {
+  background-image: radial-gradient(circle at 15% 0%, rgba(37, 99, 235, .04), transparent 40%), radial-gradient(circle at 85% 0%, rgba(139, 92, 246, .04), transparent 40%), radial-gradient(circle at 50% 100%, rgba(245, 158, 11, .03), transparent 50%);
+}
+
+.bg-matrix {
+  background-image: linear-gradient(to right, rgba(15, 23, 42, 0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(15, 23, 42, 0.06) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 40%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 40%, transparent 100%);
+}
+
+.bg-dark-matrix {
+  background-color: #0A0F1C; /* Deep navy-slate base */
+  background-image: 
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+.bg-chat-canvas {
+  background-color: #0A0A0A; /* Ultra-matte black */
+  background-image: 
+    linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+.bg-warm-matrix {
+  /* Deep, warm charcoal base (not pitch black, not blue) */
+  background-color: #121212; 
+  
+  /* Visible but elegant matrix grid */
+  background-image: 
+    linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    /* Very subtle warm radial glow in the center */
+    radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.03) 0%, transparent 60%);
+  background-size: 40px 40px, 40px 40px, 100% 100%;
+  background-position: center top;
+}
+
+/* Remove default outline and apply a clean focus ring */
+*:focus {
+  outline: none !important;
+}
+
+*:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.2) !important;
+  outline-offset: 2px;
+}
+
+/* Ensure the input bar itself doesn't get that ugly border when clicked */
+textarea:focus, input:focus, button:focus {
+  outline: none !important;
+  box-shadow: none;
+}
+
+/* Prevent horizontal scroll on mobile */
+body {
+  overflow-x: hidden;
+  overscroll-behavior-y: none;
+}
+
+/* Use Dynamic Viewport Height for mobile */
+.h-screen-safe {
+  height: 100vh; /* Fallback */
+  height: 100dvh;
+}
+
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 1rem);
+}
+
+/* Scrollbar (Black or Blackish Grey) */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-track {
+  background: #000000;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #333333;
+  border-radius: 9999px;
+  border: 2px solid #000000;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #555555;
+}
+
+/* Deep Matrix Pattern for Use Cases */
+.bg-deep-matrix {
+  background-color: #FAF9F6;
+  background-image: 
+    linear-gradient(to right, rgba(15, 23, 42, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.03) 1px, transparent 1px),
+    radial-gradient(circle at 50% 50%, rgba(37, 99, 235, 0.03) 0%, transparent 60%);
+  background-size: 24px 24px, 24px 24px, 100% 100%;
+}
+
+.bg-deep-matrix::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: 
+    linear-gradient(to right, rgba(15, 23, 42, 0.02) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.02) 1px, transparent 1px);
+  background-size: 96px 96px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Premium Warm Background for Features */
+.bg-features-warm {
+  background-color: #F5F3EF; /* Slightly darker than Ivory, softer than pure white */
+  background-image: radial-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+  background-size: 32px 32px;
+  position: relative;
+}
+
+/* Add a subtle top and bottom fade to separate sections */
+.bg-features-warm::before,
+.bg-features-warm::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 80px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.bg-features-warm::before {
+  top: 0;
+  background: linear-gradient(to bottom, #FAF9F6, transparent);
+}
+
+.bg-features-warm::after {
+  bottom: 0;
+  background: linear-gradient(to top, #FAF9F6, transparent);
+}
+
+/* Custom styles for Markdown auto-linked headings */
+.anchor-link {
+  margin-left: 0.5rem;
+  opacity: 0;
+  transition: opacity 0.2s ease-in-out;
+  color: #60a5fa;
+  display: inline-flex;
+  align-items: center;
+}
+
+.anchor-link::after {
+  content: '#';
+  font-size: 0.8em;
+  font-weight: 400;
+}
+
+.prose h1:hover .anchor-link,
+.prose h2:hover .anchor-link,
+.prose h3:hover .anchor-link {
+  opacity: 1;
+}
+
 /* =========================
    THEME TOKENS
    ========================= */
@@ -66,12 +238,12 @@ body {
   font-size: 16px; /* DO NOT CHANGE */
   line-height: 1.5;
   -webkit-text-size-adjust: 100%;
-  background-color: rgb(var(--bg-primary));
-  color: rgb(var(--text-main));
+  background-color: #FAF9F6;
+  color: #0F172A;
   transition: background-color 250ms ease;
 }
 
-[data-theme="dark"] body {
+[data-theme="dark"] body:not(:has(.premium-page)) {
   background-image:
     radial-gradient(circle at top, rgb(var(--accent-cyan) / 0.04), transparent 18%),
     linear-gradient(180deg, rgb(0 0 0), rgb(0 0 0));
@@ -88,29 +260,31 @@ body {
 }
 
 /* =========================
-   SCROLLBAR (COSMETIC ONLY)
+   SCROLLBAR (BLACK OR BLACKISH GREY)
    ========================= */
 ::-webkit-scrollbar {
-  width: 8px;
+  width: 9px;
+  height: 9px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgb(var(--bg-primary));
+  background: #000000;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, rgb(var(--accent-cyan)), rgb(var(--accent-purple)));
-  border-radius: 10px;
+  background: #333333;
+  border-radius: 9999px;
+  border: 2px solid #000000;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, rgb(var(--accent-purple)), rgb(var(--accent-cyan)));
+  background: #555555;
 }
 
 /* Firefox */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgb(var(--accent-cyan)) rgb(var(--bg-primary));
+  scrollbar-color: #333333 #000000;
 }
 
 /* =========================
@@ -405,7 +579,7 @@ body {
 }
 
 [data-theme="light"] .custom-scrollbar {
-  scrollbar-color: rgb(var(--accent-cyan)) rgb(var(--bg-secondary));
+  scrollbar-color: #333333 #FAF9F6;
 }
 
 [data-theme="dark"] .bg-primary-bg {
@@ -785,7 +959,7 @@ body {
 }
 
 [data-theme="dark"] .custom-scrollbar {
-  scrollbar-color: rgb(var(--accent-cyan)) rgb(5 12 22);
+  scrollbar-color: #222222 #000000;
 }
 
 /* =========================
@@ -879,6 +1053,27 @@ body {
   100% {
     transform: translateX(120%);
   }
+}
+
+@keyframes matrix-fall {
+  0% {
+    transform: translate3d(0, -18%, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.55;
+  }
+  88% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translate3d(0, 118%, 0);
+    opacity: 0;
+  }
+}
+
+.animate-matrix-fall {
+  animation: matrix-fall linear infinite;
 }
 
 /* =========================
@@ -993,3 +1188,23 @@ html.performance-safe .scroll-smooth {
     backdrop-filter: none !important;
   }
 }
+
+/* Crystal Aero experimental landing theme */
+.aero-page { background: #030712; }
+.aero-bg { background: radial-gradient(circle at 15% 50%, rgb(var(--accent-cyan) / .15), transparent 40%), radial-gradient(circle at 85% 30%, rgb(var(--accent-purple) / .15), transparent 40%), radial-gradient(circle at 50% 80%, rgb(var(--accent-green) / .1), transparent 50%), #030712; background-attachment: fixed; }
+.aero-glass { position: relative; overflow: hidden; border: 1px solid rgb(255 255 255 / .1); background: linear-gradient(135deg, rgb(255 255 255 / .05), rgb(255 255 255 / .01)); box-shadow: inset 0 1px 1px rgb(255 255 255 / .3), inset 0 -1px 1px rgb(0 0 0 / .5), 0 20px 40px -10px rgb(0 0 0 / .7); backdrop-filter: blur(24px) saturate(150%); -webkit-backdrop-filter: blur(24px) saturate(150%); }
+.aero-glass::before { content: ''; position: absolute; top: 0; right: 0; left: 0; z-index: 1; height: 1px; opacity: .5; background: linear-gradient(90deg, transparent, rgb(255 255 255 / .8), transparent); pointer-events: none; }
+.aero-glare { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .3s; background: radial-gradient(circle at var(--mouse-x, 50%) var(--mouse-y, 50%), rgb(255 255 255 / .15), transparent 40%); }
+.aero-glass:hover .aero-glare { opacity: 1; }
+.aero-orb { position: absolute; z-index: 0; border-radius: 50%; filter: blur(80px); animation: aero-float 20s ease-in-out infinite; pointer-events: none; }
+.aero-perspective { perspective: 1000px; }
+.aero-tilt { transform: rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)); transform-style: preserve-3d; transition: transform 180ms ease-out; }
+.aero-panel-content { transform: translateZ(30px); }
+.aero-feature { transition: transform 220ms ease, background-color 220ms ease; }
+.aero-feature:hover { transform: translateY(-5px); background-color: rgb(255 255 255 / .05); }
+.aero-enter-left { animation: aero-enter-left .8s ease-out both; }
+.aero-enter-right { animation: aero-enter-right 1s .2s ease-out both; }
+@keyframes aero-float { 0%, 100% { transform: translate(0, 0) scale(1); } 33% { transform: translate(30px, -50px) scale(1.1); } 66% { transform: translate(-20px, 20px) scale(.9); } }
+@keyframes aero-enter-left { from { opacity: 0; transform: translateX(-45px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes aero-enter-right { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: scale(1); } }
+@media (max-width: 768px), (prefers-reduced-motion: reduce) { .aero-orb { display: none; } .aero-tilt, .aero-feature { transform: none !important; } .aero-enter-left, .aero-enter-right { animation: none; } }

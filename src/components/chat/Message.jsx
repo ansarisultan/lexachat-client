@@ -1,680 +1,685 @@
-import { Bot, User, Copy, Check, Pencil, RefreshCw, ChevronLeft, ChevronRight, Flag, Mail, X } from 'lucide-react';
-import { format } from 'date-fns';
+import React, { useState, useEffect } from 'react';
+import { 
+  Bot, Copy, Check, ThumbsUp, ThumbsDown, 
+  Flag, Mail, Save, Download, FileText, CheckCircle2, X, AlertTriangle,
+  Pencil, RotateCw, ChevronLeft, ChevronRight
+} from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Children, cloneElement, isValidElement, memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import { saveFileToStorage } from '../../utils/savedFiles';
 
-let syntaxRendererLoader = null;
-
-const loadSyntaxRenderer = async () => {
-  if (!syntaxRendererLoader) {
-    syntaxRendererLoader = Promise.all([
-      import('react-syntax-highlighter'),
-      import('react-syntax-highlighter/dist/esm/styles/prism')
-    ]).then(([rendererModule, styleModule]) => ({
-      SyntaxHighlighter: rendererModule.Prism,
-      syntaxStyle: styleModule.oneDark
-    }));
-  }
-
-  return syntaxRendererLoader;
-};
-
-const copyToClipboard = (text) => {
-  try {
-    if (navigator?.clipboard?.writeText) {
-      navigator.clipboard.writeText(text);
-      return;
-    }
-    const textarea = document.createElement('textarea');
-    textarea.value = text;
-    textarea.style.position = 'fixed';
-    textarea.style.opacity = '0';
-    document.body.appendChild(textarea);
-    textarea.select();
-    document.execCommand('copy');
-    document.body.removeChild(textarea);
-  } catch (error) {
-    console.error('Copy failed', error);
-  }
-};
-
-const stripCodeFence = (text = '') =>
-  text
-    .replace(/^```[a-zA-Z]*\n?/, '')
-    .replace(/\n?```$/, '')
-    .trim();
-
-const stripMarkdownDecorators = (text = '') =>
-  text
-    .replace(/\*\*(.*?)\*\*/g, '$1')
-    .replace(/\*(.*?)\*/g, '$1')
-    .replace(/__(.*?)__/g, '$1')
-    .replace(/`([^`]+)`/g, '$1')
-    .trim();
-
-const parseEmailDraft = (rawText = '') => {
-  const text = stripCodeFence(rawText);
-  const lines = text.split('\n').map((line) => stripMarkdownDecorators(line.trimEnd()));
-
-  let to = '';
-  let cc = '';
-  let subject = '';
-  const bodyLines = [];
-
-  for (const line of lines) {
-    if (!to && /^to\s*:/i.test(line)) {
-      to = line.replace(/^to\s*:/i, '').trim();
-      continue;
-    }
-    if (!cc && /^cc\s*:/i.test(line)) {
-      cc = line.replace(/^cc\s*:/i, '').trim();
-      continue;
-    }
-    if (!subject && /^subject\s*:/i.test(line)) {
-      subject = stripMarkdownDecorators(line.replace(/^subject\s*:/i, '').trim());
-      continue;
-    }
-    bodyLines.push(line);
-  }
-
-  const compactBody = stripMarkdownDecorators(bodyLines.join('\n').trim());
-  const paragraphs = compactBody
-    .split(/\n{2,}/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-
-  if (!subject && paragraphs.length > 0) {
-    const first = paragraphs[0].replace(/^dear\s+.+/i, '').trim();
-    if (first && first.length <= 100) {
-      subject = first;
-      paragraphs.shift();
-    }
-  }
-
-  return {
-    to: to || '[Recipient]',
-    cc,
-    subject: subject || 'Subject Needed',
-    paragraphs: paragraphs.length > 0 ? paragraphs : [compactBody || 'Write your email content here.']
+const getExtensionForLanguage = (lang = '') => {
+  const map = {
+    javascript: 'js',
+    js: 'js',
+    jsx: 'jsx',
+    typescript: 'ts',
+    ts: 'ts',
+    tsx: 'tsx',
+    python: 'py',
+    py: 'py',
+    html: 'html',
+    css: 'css',
+    json: 'json',
+    sql: 'sql',
+    bash: 'sh',
+    shell: 'sh',
+    markdown: 'md',
+    md: 'md',
+    cpp: 'cpp',
+    c: 'c',
+    java: 'java',
+    go: 'go',
+    rust: 'rs',
+    php: 'php'
   };
+  return map[lang.toLowerCase()] || 'txt';
 };
 
-const formatBotMessage = (text, formatHint) => {
-  const safeText = typeof text === 'string' ? text : '';
-  if (safeText.includes('```')) return safeText;
-
-  if (formatHint === 'diagram') {
-    return `\`\`\`mermaid\n${safeText}\n\`\`\``;
-  }
-
-  const looksLikeCode =
-    safeText.includes('function ') ||
-    safeText.includes('const ') ||
-    safeText.includes('import ') ||
-    safeText.includes('return (') ||
-    safeText.includes('useState');
-
-  if (looksLikeCode) {
-    return `\`\`\`jsx\n${safeText}\n\`\`\``;
-  }
-
-  return safeText;
-};
-
-const HIGHLIGHT_TERMS = [
-  'important',
-  'key',
-  'best',
-  'better',
-  'recommended',
-  'focus',
-  'value',
-  'patterns',
-  'design',
-  'architecture',
-  'solution',
-  'productivity',
-  'boost',
-  'debug',
-  'error',
-  'fix',
-  'code',
-  'coding',
-  'ai',
-  'performance',
-  'security'
-];
-
-const highlightRegex = new RegExp(`\\b(${HIGHLIGHT_TERMS.join('|')})\\b`, 'gi');
-
-const highlightTextContent = (text, keyPrefix = 'kw') => {
-  if (typeof text !== 'string' || !text.trim()) return text;
-
-  const matches = [...text.matchAll(highlightRegex)];
-  if (matches.length === 0) return text;
-
-  const parts = [];
-  let lastIndex = 0;
-
-  matches.forEach((match, index) => {
-    const start = match.index ?? 0;
-    const end = start + match[0].length;
-
-    if (start > lastIndex) {
-      parts.push(text.slice(lastIndex, start));
-    }
-
-    parts.push(
-      <span key={`${keyPrefix}-${start}-${index}`} className="lexa-keyword-highlight">
-        {text.slice(start, end)}
-      </span>
-    );
-
-    lastIndex = end;
-  });
-
-  if (lastIndex < text.length) {
-    parts.push(text.slice(lastIndex));
-  }
-
-  return parts;
-};
-
-const highlightParagraphChildren = (children, keyPrefix = 'node') =>
-  Children.map(children, (child, index) => {
-    if (typeof child === 'string') {
-      return highlightTextContent(child, `${keyPrefix}-${index}`);
-    }
-
-    if (!isValidElement(child)) {
-      return child;
-    }
-
-    if (child.type === 'code') {
-      return child;
-    }
-
-    if (child.props?.children) {
-      return cloneElement(child, {
-        ...child.props,
-        children: highlightParagraphChildren(child.props.children, `${keyPrefix}-${index}`)
-      });
-    }
-
-    return child;
-  });
-
-const REPORT_RECIPIENT = 'funclexa.app@gmail.com';
-const REPORT_REASONS = [
-  { value: 'harmful', label: 'Harmful or unsafe advice' },
-  { value: 'sexual', label: 'Sexual or explicit content' },
-  { value: 'hate', label: 'Hate, harassment, or abusive content' },
-  { value: 'self-harm', label: 'Self-harm or crisis content' },
-  { value: 'other', label: 'Other inappropriate output' }
-];
-
-const buildReportBody = ({ message, reason, notes, activeVersion, versionCount }) => {
-  const reasonLabel =
-    REPORT_REASONS.find((item) => item.value === reason)?.label || 'Other inappropriate output';
-
-  return [
-    'LexaChat AI content report',
-    '',
-    `Reason: ${reasonLabel}`,
-    `Reported at: ${new Date().toISOString()}`,
-    `Message time: ${message.timestamp || 'Unknown'}`,
-    `Response version: ${activeVersion + 1}/${versionCount}`,
-    '',
-    'AI response:',
-    message.text || '[No response text available]',
-    '',
-    'User notes:',
-    notes?.trim() || '[No extra notes provided]'
-  ].join('\n');
-};
-
-const Message = ({
-  message,
-  isUser,
-  messageIndex,
-  onEditPrompt,
-  onRegenerateResponse,
-  onSetAiVersion
-}) => {
+// Custom Code Block Component with Copy, Save to Files, and Download
+const CodeBlock = ({ language, children }) => {
   const [copied, setCopied] = useState(false);
-  const [copiedCodeKey, setCopiedCodeKey] = useState('');
-  const [syntaxRenderer, setSyntaxRenderer] = useState(null);
-  const [reportOpen, setReportOpen] = useState(false);
-  const [reportReason, setReportReason] = useState(REPORT_REASONS[0].value);
-  const [reportNotes, setReportNotes] = useState('');
-  const [reportFeedback, setReportFeedback] = useState('');
-  const copiedCodeTimerRef = useRef(null);
-  const time = format(new Date(message.timestamp), 'HH:mm');
+  const [saved, setSaved] = useState(false);
 
-  const versions = Array.isArray(message.versions) && message.versions.length > 0
-    ? message.versions
-    : [{ text: message.text || '', timestamp: message.timestamp }];
-  const activeVersion = Math.min(
-    Math.max(0, Number.isFinite(message.activeVersion) ? message.activeVersion : versions.length - 1),
-    versions.length - 1
-  );
+  const codeString = String(children).replace(/\n$/, '');
+  const cleanLang = (language || 'text').toLowerCase();
+  const ext = getExtensionForLanguage(cleanLang);
 
-  const renderedText = useMemo(
-    () => formatBotMessage(message.text, message.formatHint),
-    [message.text, message.formatHint]
-  );
-  const shouldUseEmailCard = message.formatHint === 'email' || /^subject\s*:/im.test(message.text || '');
-  const parsedEmail = shouldUseEmailCard ? parseEmailDraft(message.text || '') : null;
-
-  const handleCopyMessage = () => {
-    copyToClipboard(message.text || '');
+  const handleCopy = () => {
+    navigator.clipboard?.writeText(codeString);
     setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
+    setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleCopyCode = (text, key) => {
-    copyToClipboard(text);
-    setCopiedCodeKey(key);
-    if (copiedCodeTimerRef.current) clearTimeout(copiedCodeTimerRef.current);
-    copiedCodeTimerRef.current = setTimeout(() => setCopiedCodeKey(''), 1200);
-  };
-
-  const handleOpenReport = () => {
-    setReportReason(REPORT_REASONS[0].value);
-    setReportNotes('');
-    setReportFeedback('');
-    setReportOpen(true);
-  };
-
-  const handleSubmitReport = () => {
-    const body = buildReportBody({
-      message,
-      reason: reportReason,
-      notes: reportNotes,
-      activeVersion,
-      versionCount: versions.length
+  const handleSaveToFiles = () => {
+    const fileName = `code_${Date.now().toString().slice(-4)}.${ext}`;
+    saveFileToStorage({
+      name: fileName,
+      content: codeString,
+      type: 'text/plain'
     });
-    const subject = `LexaChat AI report: ${reportReason}`;
-    copyToClipboard(body);
-
-    try {
-      const mailtoUrl = `mailto:${REPORT_RECIPIENT}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-      window.location.href = mailtoUrl;
-      setReportFeedback('Report details copied. Your email app should open now.');
-    } catch {
-      setReportFeedback(`Report details copied. Email them to ${REPORT_RECIPIENT}.`);
-    }
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2500);
   };
 
-  useEffect(() => () => {
-    if (copiedCodeTimerRef.current) clearTimeout(copiedCodeTimerRef.current);
-  }, []);
-
-  useEffect(() => {
-    if (!renderedText.includes('```')) return;
-
-    let active = true;
-    loadSyntaxRenderer()
-      .then((renderer) => {
-        if (active) setSyntaxRenderer(renderer);
-      })
-      .catch(() => {
-        if (active) setSyntaxRenderer(null);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [renderedText]);
-
-  if (isUser) {
-    return (
-      <div className="flex w-full justify-end mb-3 sm:mb-4">
-        <div className="max-w-[88%] sm:max-w-[75%] lg:max-w-[65%]">
-          <div className="flex flex-wrap items-center justify-end mb-1.5 gap-1.5">
-            <span className="text-[11px] text-gray-500">{time}</span>
-            <div className="flex items-center gap-1 bg-electric-cyan/10 px-2 py-0.5 rounded-full border border-electric-cyan/20">
-              <User className="w-2.5 h-2.5 text-electric-cyan" />
-              <span className="text-[11px] text-electric-cyan font-medium">You</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => onEditPrompt?.(messageIndex)}
-              className="p-1 rounded-md border border-electric-cyan/25 bg-electric-cyan/8 text-electric-cyan hover:bg-electric-cyan/20 transition-colors"
-              title="Edit prompt"
-            >
-              <Pencil className="w-3 h-3" />
-            </button>
-          </div>
-          <div className="lexa-user-bubble rounded-2xl rounded-tr-sm px-3.5 py-2.5 sm:px-4 sm:py-3 border border-electric-cyan/20">
-            <p className="text-gray-100 text-[13.5px] sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words">
-              {message.text}
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const handleDownload = () => {
+    const fileName = `code_export.${ext}`;
+    const blob = new Blob([codeString], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
 
   return (
-    <div className="flex w-full mb-3 sm:mb-5">
-      <div className="w-full sm:max-w-[90%] lg:max-w-[85%] min-w-0">
-        {/* Bot label + time */}
-        <div className="flex flex-wrap items-center mb-1.5 gap-2">
-          <div className="flex items-center gap-1 bg-neon-purple/10 px-2 py-0.5 rounded-full border border-neon-purple/20">
-            <Bot className="w-2.5 h-2.5 text-neon-purple" />
-            <span className="text-[11px] text-neon-purple font-medium">LexaChat</span>
-          </div>
-          <span className="text-[11px] text-gray-500">{time}</span>
+    <div className="relative group/code rounded-xl overflow-hidden border border-navy-800 bg-[#0A0D14] my-3 sm:my-4 shadow-md font-sans">
+      {/* Code Header Bar */}
+      <div className="flex items-center justify-between px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-[#0E1524] border-b border-navy-800 text-xs text-gray-400">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <span className="font-mono text-[10px] sm:text-[11px] uppercase tracking-wider px-1.5 sm:px-2 py-0.5 rounded bg-navy-900 border border-navy-700/80 text-gray-200 font-semibold">
+            {language || 'text'}
+          </span>
         </div>
 
-        <div className="lexa-assistant-bubble relative rounded-2xl rounded-tl-sm px-3 sm:px-5 pt-10 sm:pt-11 pb-3 sm:pb-4 border overflow-hidden">
-          {/* Action buttons — compact on mobile */}
-          <div className="absolute top-2 right-2 flex flex-wrap items-center justify-end gap-1">
-            <button
-              type="button"
-              onClick={handleCopyMessage}
-              className="lexa-response-action inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 text-[11px] sm:text-xs rounded-lg border transition-colors"
-              title="Copy response"
-            >
-              {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-              <span className="hidden xs:inline">{copied ? 'Copied' : 'Copy'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onRegenerateResponse?.(messageIndex)}
-              className="lexa-response-action lexa-response-action-alt inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 text-[11px] sm:text-xs rounded-lg border transition-colors"
-              title="Retry"
-            >
-              <RefreshCw className="w-3 h-3" />
-              <span className="hidden sm:inline">Retry</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleOpenReport}
-              className="lexa-response-action lexa-response-action-alt inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 text-[11px] sm:text-xs rounded-lg border transition-colors"
-              title="Report"
-            >
-              <Flag className="w-3 h-3" />
-              <span className="hidden sm:inline">Report</span>
-            </button>
+        <div className="flex items-center gap-1 sm:gap-2">
+          <button 
+            type="button"
+            onClick={handleSaveToFiles}
+            className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-gray-300 hover:text-white hover:bg-navy-800/80 transition-colors"
+            title="Save to your Saved Files in Settings"
+          >
+            {saved ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Save className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline text-[11px]">{saved ? 'Saved!' : 'Save'}</span>
+          </button>
+
+          <button 
+            type="button"
+            onClick={handleDownload}
+            className="p-1 rounded text-gray-400 hover:text-white hover:bg-navy-800/80 transition-colors"
+            title="Download file"
+          >
+            <Download className="w-3.5 h-3.5" />
+          </button>
+
+          <div className="w-px h-3.5 bg-navy-800" />
+
+          <button 
+            type="button"
+            onClick={handleCopy}
+            className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-gray-300 hover:text-white hover:bg-navy-800/80 transition-colors"
+            title="Copy code to clipboard"
+          >
+            {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline text-[11px]">{copied ? 'Copied!' : 'Copy'}</span>
+          </button>
+        </div>
+      </div>
+      
+      {/* Syntax Highlighted Code Area */}
+      <div className="text-[13.5px] leading-relaxed overflow-x-auto">
+        <SyntaxHighlighter
+          language={language || 'text'}
+          style={vscDarkPlus}
+          customStyle={{
+            margin: 0,
+            padding: '1rem',
+            background: 'transparent',
+            fontSize: '13.5px',
+          }}
+          wrapLongLines={true}
+        >
+          {codeString}
+        </SyntaxHighlighter>
+      </div>
+    </div>
+  );
+};
+
+// Email Card Component for Email-specific tasks
+const EmailCard = ({ emailData }) => {
+  const [copiedEmail, setCopiedEmail] = useState(false);
+  const [savedEmail, setSavedEmail] = useState(false);
+
+  const handleCopyEmail = () => {
+    navigator.clipboard?.writeText(emailData.fullEmail);
+    setCopiedEmail(true);
+    setTimeout(() => setCopiedEmail(false), 2000);
+  };
+
+  const handleSaveEmail = () => {
+    const fileName = `${emailData.subject ? emailData.subject.slice(0, 25).replace(/[^a-z0-9]/gi, '_') : 'email_draft'}.txt`;
+    saveFileToStorage({
+      name: fileName,
+      content: emailData.fullEmail,
+      type: 'text/plain'
+    });
+    setSavedEmail(true);
+    setTimeout(() => setSavedEmail(false), 2500);
+  };
+
+  return (
+    <div className="rounded-xl border border-navy-700/80 bg-[#0E1524] shadow-md my-3 sm:my-4 overflow-hidden font-sans">
+      {/* Email Header */}
+      <div className="flex items-center justify-between px-3 sm:px-4 py-2 sm:py-2.5 bg-navy-900/90 border-b border-navy-800">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="p-1 rounded bg-navy-800 text-gray-200">
+            <Mail className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </div>
+          <span className="text-[11px] sm:text-xs font-semibold text-white uppercase tracking-wider">Email Draft</span>
+        </div>
 
-          {versions.length > 1 && (
-            <div className="mb-3 flex items-center gap-2 text-xs text-gray-300">
-              <button
-                type="button"
-                onClick={() => onSetAiVersion?.(messageIndex, activeVersion - 1)}
-                disabled={activeVersion <= 0}
-                className="lexa-response-nav p-1 rounded border disabled:opacity-40"
-                title="Previous response"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <span className="lexa-response-pill px-2 py-1 rounded border">
-                Response {activeVersion + 1}/{versions.length}
-              </span>
-              <button
-                type="button"
-                onClick={() => onSetAiVersion?.(messageIndex, activeVersion + 1)}
-                disabled={activeVersion >= versions.length - 1}
-                className="lexa-response-nav p-1 rounded border disabled:opacity-40"
-                title="Next response"
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <button 
+            type="button"
+            onClick={handleSaveEmail}
+            className="flex items-center gap-1 px-2 py-1 text-xs rounded bg-navy-800/80 hover:bg-navy-700 text-gray-200 hover:text-white transition-colors"
+            title="Save draft to Saved Files"
+          >
+            {savedEmail ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Save className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">{savedEmail ? 'Saved' : 'Save draft'}</span>
+          </button>
 
-          <div className="text-gray-200 text-[14px] sm:text-[15px] leading-relaxed space-y-3 break-words min-w-0 overflow-x-hidden">
-            {shouldUseEmailCard ? (
-              <div className="lexa-email-card rounded-xl border overflow-hidden">
-                <div className="px-4 py-2.5 border-b border-white/10 flex items-center justify-between">
-                  <span className="text-xs uppercase tracking-wide text-electric-cyan">Email Draft</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      copyToClipboard(
-                        `To: ${parsedEmail.to}\n${parsedEmail.cc ? `CC: ${parsedEmail.cc}\n` : ''}Subject: ${parsedEmail.subject}\n\n${parsedEmail.paragraphs.join('\n\n')}`
-                      )
-                    }
-                    className="text-xs text-electric-cyan hover:text-white transition-colors"
-                  >
-                    Copy email
-                  </button>
-                </div>
-                <div className="px-4 py-3 space-y-3">
-                  <p className="text-sm text-gray-300"><span className="text-gray-400">To:</span> {parsedEmail.to}</p>
-                  {parsedEmail.cc ? <p className="text-sm text-gray-300"><span className="text-gray-400">CC:</span> {parsedEmail.cc}</p> : null}
-                  <p className="text-base font-semibold text-white"><span className="text-gray-400 font-normal">Subject:</span> {parsedEmail.subject}</p>
-                  <hr className="border-white/10" />
-                  {parsedEmail.paragraphs.map((paragraph, idx) => (
-                    <p key={`${idx}-${paragraph.slice(0, 12)}`} className="leading-7 text-gray-200 whitespace-pre-wrap">
-                      {paragraph}
-                    </p>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                components={{
-                  h1: ({ children }) => (
-                    <h1 className="text-xl sm:text-2xl font-bold mt-2 mb-3 bg-gradient-to-r from-electric-cyan to-neon-purple bg-clip-text text-transparent leading-tight">{children}</h1>
-                  ),
-                  h2: ({ children }) => (
-                    <h2 className="text-base sm:text-lg font-semibold mt-5 mb-2.5 text-electric-cyan border-b border-electric-cyan/15 pb-1.5">{children}</h2>
-                  ),
-                  h3: ({ children }) => (
-                    <h3 className="text-sm sm:text-base font-semibold mt-4 mb-2 text-electric-cyan/80">{children}</h3>
-                  ),
-                  ul: ({ children }) => (
-                    <ul className="ml-4 sm:ml-5 space-y-1.5 mb-4 text-gray-200">{children}</ul>
-                  ),
-                  ol: ({ children }) => (
-                    <ol className="list-decimal ml-4 sm:ml-5 space-y-1.5 mb-4 text-gray-200">{children}</ol>
-                  ),
-                  li: ({ children }) => (
-                    <li className="leading-relaxed text-gray-200 flex gap-2 items-start">
-                      <span className="mt-[0.35em] w-1.5 h-1.5 rounded-full bg-electric-cyan/60 flex-shrink-0" />
-                      <span>{children}</span>
-                    </li>
-                  ),
-                  table: ({ children }) => (
-                    <div className="overflow-x-auto my-4 rounded-xl border border-white/10 shadow-sm">
-                      <table className="w-full text-[13px] sm:text-sm">{children}</table>
-                    </div>
-                  ),
-                  th: ({ children }) => (
-                    <th className="border-b border-white/10 px-3 py-2 bg-white/5 text-electric-cyan font-semibold text-left">{children}</th>
-                  ),
-                  td: ({ children }) => (
-                    <td className="border-b border-white/5 px-3 py-2 text-gray-300">{children}</td>
-                  ),
-                  img: ({ src, alt }) => (
-                    <div className="my-3">
-                      <img
-                        src={src}
-                        alt={alt || 'Generated image'}
-                        loading="lazy"
-                        className="w-full max-w-xl rounded-2xl border border-white/10 shadow-xl"
-                        onError={(e) => { e.target.style.display = 'none'; }}
-                      />
-                      {alt && alt !== 'Generated image' && (
-                        <p className="mt-1.5 text-xs text-gray-500 text-center italic">{alt}</p>
-                      )}
-                    </div>
-                  ),
-                  p: ({ children }) => (
-                    <p className="mb-3.5 leading-[1.8] text-gray-200 break-words">
-                      {highlightParagraphChildren(children)}
-                    </p>
-                  ),
-                  blockquote: ({ children }) => (
-                    <blockquote className="lexa-response-callout my-4 rounded-xl border-l-4 border-electric-cyan/60 border border-electric-cyan/15 bg-electric-cyan/5 px-4 py-3 text-gray-300 not-italic">
-                      {children}
-                    </blockquote>
-                  ),
-                  hr: () => <hr className="my-5 border-white/10" />,
-                  strong: ({ children }) => (
-                    <strong className="text-white font-semibold">{children}</strong>
-                  ),
-                  em: ({ children }) => (
-                    <em className="text-gray-300 italic">{children}</em>
-                  ),
-                  a: ({ href, children }) => (
-                    <a
-                      href={href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-electric-cyan underline underline-offset-2 hover:text-electric-cyan/80 transition-colors"
-                    >
-                      {children}
-                    </a>
-                  ),
-                  code({ inline, className, children }) {
-                    const match = /language-(\w+)/.exec(className || '');
-                    const language = (match?.[1] || '').toLowerCase();
-                    const isDiagram = language === 'mermaid' || language === 'diagram';
-                    const codeText = String(children).replace(/\n$/, '');
-                    const codeKey = `${message.id || messageIndex || 'message'}-${language}-${codeText.slice(0, 40)}`;
-                    const isCodeCopied = copiedCodeKey === codeKey;
+          <button 
+            type="button"
+            onClick={handleCopyEmail}
+            className="flex items-center gap-1 px-2 py-1 text-xs rounded bg-navy-800/80 hover:bg-navy-700 text-gray-200 hover:text-white transition-colors"
+            title="Copy entire email draft"
+          >
+            {copiedEmail ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">{copiedEmail ? 'Copied' : 'Copy email'}</span>
+          </button>
+        </div>
+      </div>
 
-                    if (!inline && match) {
-                      return (
-                        <div className="lexa-code-block relative my-3.5 rounded-xl border w-full overflow-hidden">
-                          {/* Code block header */}
-                          <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/8 bg-white/3">
-                            <span className="text-[11px] font-mono text-electric-cyan/70 uppercase tracking-wider">
-                              {isDiagram ? 'Diagram' : language || 'code'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleCopyCode(codeText, codeKey)}
-                              className="lexa-code-copy text-[11px] px-2.5 py-0.5 rounded-md border transition-all flex items-center gap-1"
-                            >
-                              {isCodeCopied ? <><Check className="w-3 h-3" /> Copied</> : <><Copy className="w-3 h-3" /> Copy</>}
-                            </button>
-                          </div>
-                          <div className="px-3 py-3 text-[13px] sm:text-[14px] overflow-x-auto">
-                            {syntaxRenderer?.SyntaxHighlighter ? (
-                              <syntaxRenderer.SyntaxHighlighter
-                                style={{
-                                  ...syntaxRenderer.syntaxStyle,
-                                  'pre[class*="language-"]': { background: 'transparent', margin: 0 },
-                                  'code[class*="language-"]': { background: 'transparent' }
-                                }}
-                                language={match[1]}
-                                PreTag="div"
-                                customStyle={{ background: 'transparent', padding: 0, margin: 0, fontSize: 'inherit' }}
-                              >
-                                {codeText}
-                              </syntaxRenderer.SyntaxHighlighter>
-                            ) : (
-                              <pre className="m-0 bg-transparent p-0">
-                                <code className={`language-${language} block whitespace-pre overflow-x-auto text-[13px] sm:text-[14px] text-gray-100`}>
-                                  {codeText}
-                                </code>
-                              </pre>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    }
+      {/* Email Metadata */}
+      <div className="px-3 sm:px-4 py-2.5 sm:py-3 bg-[#0A0D14]/80 border-b border-navy-800/80 space-y-1 sm:space-y-1.5 text-xs text-gray-300">
+        {emailData.to && (
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-gray-400 w-14 sm:w-16 flex-shrink-0">To:</span>
+            <span className="text-white truncate">{emailData.to}</span>
+          </div>
+        )}
+        <div className="flex items-center gap-2">
+          <span className="font-semibold text-gray-400 w-14 sm:w-16 flex-shrink-0">Subject:</span>
+          <span className="text-white font-medium break-words">{emailData.subject}</span>
+        </div>
+      </div>
 
-                    return (
-                      <code className="lexa-inline-code px-1.5 py-0.5 rounded-md text-[13px]">
-                        {children}
-                      </code>
-                    );
+      {/* Email Body */}
+      <div className="p-3.5 sm:p-5 text-gray-200 text-[13.5px] sm:text-[14.5px] leading-relaxed whitespace-pre-wrap font-sans bg-[#0E1524]/60">
+        {emailData.body}
+      </div>
+    </div>
+  );
+};
+
+const parseEmailContent = (text) => {
+  if (!text || typeof text !== 'string') return null;
+  
+  // Must match Subject: or **Subject:** pattern
+  const subjectMatch = text.match(/(?:^|\n)\s*(?:\*{0,2}Subject\*{0,2}\s*:\s*)([^\n]+)/i);
+  if (!subjectMatch) return null;
+
+  const toMatch = text.match(/(?:^|\n)\s*(?:\*{0,2}To\*{0,2}\s*:\s*)([^\n]+)/i);
+  const startIndex = toMatch ? toMatch.index : subjectMatch.index;
+  const beforeText = text.substring(0, startIndex).trim();
+  const emailBlock = text.substring(startIndex).trim();
+
+  let body = emailBlock
+    .replace(/(?:^|\n)\s*(?:\*{0,2}To\*{0,2}\s*:\s*)[^\n]+/i, '')
+    .replace(/(?:^|\n)\s*(?:\*{0,2}Subject\*{0,2}\s*:\s*)[^\n]+/i, '')
+    .trim();
+
+  const to = toMatch ? toMatch[1].trim().replace(/^\*+|\*+$/g, '') : '';
+  const subject = subjectMatch[1].trim().replace(/^\*+|\*+$/g, '');
+
+  return {
+    beforeText,
+    to,
+    subject,
+    body,
+    fullEmail: (to ? `To: ${to}\n` : '') + `Subject: ${subject}\n\n${body}`
+  };
+};
+
+const Message = ({ 
+  message, 
+  isUser, 
+  index, 
+  onEditPrompt, 
+  onRegenerateResponse, 
+  onSetAiVersion,
+  onFeedback,
+  onReport,
+  isLoading 
+}) => {
+  const isUserMsg = isUser ?? (message?.sender === 'user' || message?.isUser);
+  const rawTextContent = message?.text || message?.content || '';
+
+  const versions = Array.isArray(message?.versions) && message.versions.length > 0
+    ? message.versions
+    : [{ text: rawTextContent }];
+  const activeVersion = Number.isInteger(message?.activeVersion)
+    ? message.activeVersion
+    : versions.length - 1;
+  const currentVersionIndex = Math.min(Math.max(0, activeVersion), versions.length - 1);
+  const totalVersions = versions.length;
+
+  const currentText = !isUserMsg && versions[currentVersionIndex]?.text
+    ? versions[currentVersionIndex].text
+    : rawTextContent;
+  
+  const [isEditing, setIsEditing] = useState(false);
+  const [editText, setEditText] = useState(rawTextContent);
+  const [copiedMessage, setCopiedMessage] = useState(false);
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reported, setReported] = useState(() => Boolean(message?.reported));
+  const [reportReason, setReportReason] = useState('inaccurate');
+  const [reportComment, setReportComment] = useState('');
+
+  useEffect(() => {
+    if (!isEditing) {
+      setEditText(rawTextContent);
+    }
+  }, [rawTextContent, isEditing]);
+
+  useEffect(() => {
+    if (message?.reported) {
+      setReported(true);
+    }
+  }, [message?.reported]);
+
+  const emailData = !isUserMsg ? parseEmailContent(currentText) : null;
+
+  const handleCopyMessage = () => {
+    navigator.clipboard?.writeText(currentText);
+    setCopiedMessage(true);
+    setTimeout(() => setCopiedMessage(false), 2000);
+  };
+
+  const handleSaveEdit = () => {
+    if (editText.trim() && !isLoading) {
+      onEditPrompt?.(editText.trim(), index);
+      setIsEditing(false);
+    }
+  };
+
+  const handleSendReport = (e) => {
+    if (e) e.preventDefault();
+    try {
+      const existingReports = JSON.parse(localStorage.getItem('lexachat-reports') || '[]');
+      existingReports.push({
+        id: Date.now(),
+        reason: reportReason,
+        comment: reportComment,
+        messageSnippet: currentText.slice(0, 150),
+        date: new Date().toISOString()
+      });
+      localStorage.setItem('lexachat-reports', JSON.stringify(existingReports));
+    } catch {
+      // fallback safe ignore
+    }
+    setReported(true);
+    setShowReportModal(false);
+    onReport?.(index, { reason: reportReason, comment: reportComment });
+  };
+
+  const markdownComponents = {
+    code({ node, inline, className, children, ...props }) {
+      const match = /language-(\w+)/.exec(className || '');
+      const codeString = String(children).replace(/\n$/, '');
+      const isMultiLine = codeString.includes('\n');
+      
+      if (!inline && (match || isMultiLine)) {
+        return (
+          <CodeBlock 
+            language={match ? match[1] : ''} 
+            children={codeString} 
+          />
+        );
+      }
+      return (
+        <code className="bg-navy-900/80 text-gray-200 px-1.5 py-0.5 rounded text-[13px] font-mono border border-navy-700/60" {...props}>
+          {children}
+        </code>
+      );
+    },
+    h1: ({ children }) => (
+      <h1 className="text-xl sm:text-2xl font-bold text-white mt-5 mb-3 pb-1 border-b border-navy-800">
+        {children}
+      </h1>
+    ),
+    h2: ({ children }) => (
+      <h2 className="text-lg sm:text-xl font-bold text-white mt-4 mb-2 pb-0.5 border-b border-navy-800/60">
+        {children}
+      </h2>
+    ),
+    h3: ({ children }) => (
+      <h3 className="text-base sm:text-lg font-semibold text-gray-100 mt-3.5 mb-1.5">
+        {children}
+      </h3>
+    ),
+    h4: ({ children }) => (
+      <h4 className="text-sm sm:text-base font-semibold text-gray-200 mt-2.5 mb-1">
+        {children}
+      </h4>
+    ),
+    p: ({ children }) => (
+      <p className="text-[15px] leading-relaxed text-[#E5E5E5] my-2">
+        {children}
+      </p>
+    ),
+    ul: ({ children }) => (
+      <ul className="list-disc pl-5 my-2.5 space-y-1 text-[#E5E5E5] text-[15px]">
+        {children}
+      </ul>
+    ),
+    ol: ({ children }) => (
+      <ol className="list-decimal pl-5 my-2.5 space-y-1 text-[#E5E5E5] text-[15px]">
+        {children}
+      </ol>
+    ),
+    blockquote: ({ children }) => (
+      <blockquote className="border-l-4 border-navy-500 bg-navy-900/40 px-4 py-2.5 my-3 rounded-r-lg text-gray-300 italic text-[14px]">
+        {children}
+      </blockquote>
+    ),
+    table: ({ children }) => (
+      <div className="overflow-x-auto my-4 rounded-xl border border-navy-800 bg-[#0A0D14] shadow-sm">
+        <table className="w-full text-left text-sm divide-y divide-navy-800">
+          {children}
+        </table>
+      </div>
+    ),
+    th: ({ children }) => (
+      <th className="px-4 py-2.5 font-semibold text-white bg-navy-800/80 text-xs uppercase tracking-wider">
+        {children}
+      </th>
+    ),
+    td: ({ children }) => (
+      <td className="px-4 py-2.5 text-gray-300 border-t border-navy-800/50 text-[13.5px]">
+        {children}
+      </td>
+    ),
+    hr: () => <hr className="my-4 border-navy-800" />
+  };
+
+  return (
+    <div className={`flex mb-6 sm:mb-8 group ${isUserMsg ? 'justify-end' : 'justify-start'}`}>
+      
+      {!isUserMsg && (
+        <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#1A1A1A] border border-white/10 flex items-center justify-center flex-shrink-0 mr-2.5 sm:mr-4 mt-0.5 sm:mt-1 shadow-sm">
+          <Bot className="w-4 h-4 sm:w-5 sm:h-5 text-[#E5E5E5]" />
+        </div>
+      )}
+
+      <div className={`max-w-[92%] sm:max-w-[85%] min-w-0 break-words ${isUserMsg ? 'items-end' : 'items-start'}`}>
+        
+        {isUserMsg ? (
+          isEditing ? (
+            <div className="w-full min-w-[260px] sm:min-w-[420px] max-w-2xl bg-[#222222] border border-white/15 rounded-2xl p-3 shadow-lg my-1 font-sans">
+              <textarea
+                value={editText}
+                onChange={(e) => setEditText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSaveEdit();
+                  } else if (e.key === 'Escape') {
+                    setIsEditing(false);
+                    setEditText(rawTextContent);
                   }
                 }}
-              >
-                {renderedText}
-              </ReactMarkdown>
-            )}
-          </div>
-        </div>
-
-        {reportOpen && (
-          <div className="mt-3 rounded-2xl border border-red-500/30 bg-slate-950/95 p-4 shadow-[0_20px_60px_rgba(2,6,23,0.45)]">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-white">Report AI response</p>
-                <p className="mt-1 text-xs text-gray-400">
-                  Send inappropriate or unsafe AI output to the LexaChat team for review.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReportOpen(false)}
-                className="rounded-lg border border-white/10 p-1.5 text-gray-400 transition-colors hover:text-white"
-                title="Close report form"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-4 space-y-4">
-              <div>
-                <label className="mb-2 block text-xs font-medium uppercase tracking-[0.16em] text-gray-400">
-                  Why are you reporting this?
-                </label>
-                <select
-                  value={reportReason}
-                  onChange={(event) => setReportReason(event.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm text-white outline-none focus:border-red-400/50"
-                >
-                  {REPORT_REASONS.map((option) => (
-                    <option key={option.value} value={option.value} className="bg-slate-900 text-white">
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-2 block text-xs font-medium uppercase tracking-[0.16em] text-gray-400">
-                  Additional details
-                </label>
-                <textarea
-                  value={reportNotes}
-                  onChange={(event) => setReportNotes(event.target.value)}
-                  placeholder="Add any context that will help us review this output."
-                  rows={4}
-                  className="w-full resize-none rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm text-white outline-none focus:border-red-400/50"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
+                rows={Math.min(8, Math.max(2, editText.split('\n').length))}
+                className="w-full bg-[#161616] border border-white/10 rounded-xl p-2.5 text-[14px] sm:text-[15px] text-[#E5E5E5] placeholder-gray-500 focus:outline-none focus:border-white/30 resize-none leading-relaxed"
+                placeholder="Edit your prompt..."
+                autoFocus
+              />
+              <div className="flex items-center justify-end gap-2 mt-2.5">
                 <button
                   type="button"
-                  onClick={handleSubmitReport}
-                  className="inline-flex items-center gap-2 rounded-xl border border-red-400/40 bg-red-500/10 px-3 py-2 text-sm font-medium text-red-100 transition-colors hover:bg-red-500/20"
-                >
-                  <Mail className="h-4 w-4" />
-                  Send report
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setReportOpen(false)}
-                  className="rounded-xl border border-white/10 px-3 py-2 text-sm text-gray-300 transition-colors hover:border-white/20 hover:text-white"
+                  onClick={() => {
+                    setIsEditing(false);
+                    setEditText(rawTextContent);
+                  }}
+                  className="px-3 py-1.5 text-xs text-gray-400 hover:text-white hover:bg-white/5 rounded-lg transition-colors"
                 >
                   Cancel
                 </button>
+                <button
+                  type="button"
+                  onClick={handleSaveEdit}
+                  disabled={!editText.trim() || isLoading}
+                  className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-white text-black hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  Save & Submit
+                </button>
               </div>
-
-              <p className="text-xs text-gray-500">
-                We copy the report details for you automatically before opening your email app.
-              </p>
-
-              {reportFeedback ? (
-                <p className="rounded-xl border border-emerald-400/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
-                  {reportFeedback}
-                </p>
-              ) : null}
             </div>
+          ) : (
+            <div className="flex flex-col items-end group/user">
+              <div className="px-3.5 py-2 sm:px-5 sm:py-3 bg-[#2A2A2A] text-[#E5E5E5] rounded-2xl rounded-tr-sm text-[14px] sm:text-[15px] leading-relaxed shadow-sm border border-white/5 break-words">
+                <p className="whitespace-pre-wrap">{rawTextContent}</p>
+              </div>
+              <div className="flex items-center gap-1.5 mt-1 opacity-70 sm:opacity-0 group-hover/user:opacity-100 transition-opacity">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEditing(true);
+                    setEditText(rawTextContent);
+                  }}
+                  className="flex items-center gap-1 px-2 py-1 text-xs text-gray-400 hover:text-white hover:bg-white/5 rounded-md transition-colors"
+                  title="Edit prompt"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline text-[11px]">Edit</span>
+                </button>
+              </div>
+            </div>
+          )
+        ) : (
+          <div className="text-[14px] sm:text-[15px] leading-relaxed text-[#E5E5E5] min-w-0 break-words">
+            
+            {/* If email format is detected, render introductory text + Email Card */}
+            {emailData ? (
+              <div>
+                {emailData.beforeText && (
+                  <div className="prose prose-invert prose-neutral max-w-none mb-3">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                      {emailData.beforeText}
+                    </ReactMarkdown>
+                  </div>
+                )}
+                <EmailCard emailData={emailData} />
+              </div>
+            ) : (
+              <div className="prose prose-invert prose-neutral max-w-none prose-p:leading-relaxed prose-a:text-blue-400 prose-code:text-[#E5E5E5]">
+                <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                  {currentText}
+                </ReactMarkdown>
+              </div>
+            )}
+
+            {/* Bottom Actions Bar */}
+            <div className="flex items-center gap-1.5 mt-2.5 transition-opacity flex-wrap">
+              {/* Backward / Forward version comparison (only shown if multiple versions exist) */}
+              {totalVersions > 1 && (
+                <div className="flex items-center gap-0.5 text-xs text-gray-400 bg-white/5 px-1 py-0.5 rounded-md border border-white/10 mr-1 select-none">
+                  <button
+                    type="button"
+                    onClick={() => onSetAiVersion && onSetAiVersion(index, currentVersionIndex - 1)}
+                    disabled={currentVersionIndex <= 0}
+                    className="p-1 text-gray-400 hover:text-white disabled:opacity-25 disabled:hover:text-gray-400 disabled:cursor-not-allowed transition-colors rounded"
+                    title="Previous response"
+                    aria-label="Previous response"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="text-[11px] font-mono px-1">
+                    {currentVersionIndex + 1}/{totalVersions}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onSetAiVersion && onSetAiVersion(index, currentVersionIndex + 1)}
+                    disabled={currentVersionIndex >= totalVersions - 1}
+                    className="p-1 text-gray-400 hover:text-white disabled:opacity-25 disabled:hover:text-gray-400 disabled:cursor-not-allowed transition-colors rounded"
+                    title="Next response"
+                    aria-label="Next response"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* Retry / Regenerate button */}
+              <button
+                type="button"
+                onClick={() => onRegenerateResponse && onRegenerateResponse(index)}
+                disabled={isLoading}
+                className="flex items-center gap-1 px-2 py-1 text-xs text-gray-400 hover:text-white hover:bg-white/5 rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                title="Retry response"
+              >
+                <RotateCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline text-[11px]">Retry</span>
+              </button>
+
+              <button 
+                onClick={handleCopyMessage}
+                className="flex items-center gap-1 px-2 py-1 text-xs text-gray-400 hover:text-white hover:bg-white/5 rounded-md transition-colors" 
+                title="Copy entire response"
+              >
+                {copiedMessage ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline text-[11px]">{copiedMessage ? 'Copied' : 'Copy'}</span>
+              </button>
+
+              {/* Helpful (Like) */}
+              <button 
+                type="button"
+                onClick={() => onFeedback && onFeedback(index, 'like')}
+                className={`p-1.5 rounded-md transition-all ${
+                  message?.feedback === 'like'
+                    ? 'text-emerald-400 bg-emerald-500/15 ring-1 ring-emerald-500/30'
+                    : 'text-gray-500 hover:text-white hover:bg-white/5'
+                }`}
+                title={message?.feedback === 'like' ? 'Helpful (liked)' : 'Helpful'}
+              >
+                <ThumbsUp className={`w-3.5 h-3.5 ${message?.feedback === 'like' ? 'fill-emerald-400' : ''}`} />
+              </button>
+
+              {/* Not helpful (Dislike) */}
+              <button 
+                type="button"
+                onClick={() => onFeedback && onFeedback(index, 'dislike')}
+                className={`p-1.5 rounded-md transition-all ${
+                  message?.feedback === 'dislike'
+                    ? 'text-rose-400 bg-rose-500/15 ring-1 ring-rose-500/30'
+                    : 'text-gray-500 hover:text-white hover:bg-white/5'
+                }`}
+                title={message?.feedback === 'dislike' ? 'Not helpful (disliked)' : 'Not helpful'}
+              >
+                <ThumbsDown className={`w-3.5 h-3.5 ${message?.feedback === 'dislike' ? 'fill-rose-400' : ''}`} />
+              </button>
+
+              <div className="w-px h-3 bg-white/10 mx-1" />
+
+              {/* Report Response Button */}
+              <button 
+                type="button"
+                onClick={() => setShowReportModal(true)}
+                disabled={reported || Boolean(message?.reported)}
+                className={`flex items-center gap-1 px-2 py-1 text-xs rounded-md transition-colors ${
+                  reported || Boolean(message?.reported)
+                    ? 'text-emerald-400 bg-emerald-500/10 cursor-default' 
+                    : 'text-gray-400 hover:text-red-400 hover:bg-white/5'
+                }`}
+                title={reported || Boolean(message?.reported) ? 'Reported' : 'Report this response'}
+              >
+                {reported || Boolean(message?.reported) ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> : <Flag className="w-3.5 h-3.5" />}
+                <span className="text-[11px]">{reported || Boolean(message?.reported) ? 'Reported' : 'Report'}</span>
+              </button>
+            </div>
+
+            {/* Report Modal */}
+            {showReportModal && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in font-sans">
+                <div className="w-full max-w-md bg-[#0F1524] border border-navy-700 rounded-xl p-5 shadow-2xl text-left">
+                  <div className="flex items-center justify-between pb-3 border-b border-navy-800">
+                    <div className="flex items-center gap-2 text-white font-semibold text-sm">
+                      <AlertTriangle className="w-4 h-4 text-amber-400" />
+                      Report Response
+                    </div>
+                    <button 
+                      type="button" 
+                      onClick={() => setShowReportModal(false)}
+                      className="text-gray-400 hover:text-white"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleSendReport} className="mt-4 space-y-3">
+                    <p className="text-xs text-gray-300">
+                      Help us improve LexaChat. What is the issue with this response?
+                    </p>
+
+                    <div className="space-y-2 text-xs text-gray-200">
+                      {[
+                        { id: 'inaccurate', label: 'Inaccurate or contains factual errors' },
+                        { id: 'code_issue', label: 'Code is buggy or does not run' },
+                        { id: 'formatting', label: 'Formatting or prompt instructions ignored' },
+                        { id: 'harmful', label: 'Harmful, inappropriate, or sensitive content' },
+                        { id: 'other', label: 'Other issue' },
+                      ].map((item) => (
+                        <label key={item.id} className="flex items-center gap-2 p-2 rounded hover:bg-navy-800/60 cursor-pointer">
+                          <input 
+                            type="radio" 
+                            name="reportReason" 
+                            value={item.id} 
+                            checked={reportReason === item.id} 
+                            onChange={(e) => setReportReason(e.target.value)}
+                            className="accent-navy-500" 
+                          />
+                          <span>{item.label}</span>
+                        </label>
+                      ))}
+                    </div>
+
+                    <div className="pt-2">
+                      <textarea
+                        value={reportComment}
+                        onChange={(e) => setReportComment(e.target.value)}
+                        placeholder="Additional details (optional)..."
+                        rows={2}
+                        className="w-full p-2.5 bg-[#0A0D14] border border-navy-800 rounded-lg text-xs text-white placeholder:text-gray-500 focus:outline-none focus:border-navy-600 resize-none"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowReportModal(false)}
+                        className="px-3 py-1.5 text-xs text-gray-400 hover:text-white"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-red-500/20 text-red-300 border border-red-500/30 hover:bg-red-500/30 transition-all"
+                      >
+                        Submit Report
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            )}
+
           </div>
         )}
       </div>
@@ -682,4 +687,4 @@ const Message = ({
   );
 };
 
-export default memo(Message);
+export default Message;

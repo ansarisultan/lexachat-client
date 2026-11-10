@@ -125,13 +125,53 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const sendSignupOtp = async (email, name) => {
+    try {
+      const response = await apiService.post('/auth/send-signup-otp', { email, name });
+      return { 
+        success: true, 
+        message: response.data?.message || 'OTP sent to your email.',
+        data: response.data?.data 
+      };
+    } catch (error) {
+      return {
+        success: false,
+        error: parseApiError(error, 'Unable to send OTP right now. Please try again.')
+      };
+    }
+  };
+
+  const verifySignupOtp = async (email, otp) => {
+    try {
+      const response = await apiService.post('/auth/verify-signup-otp', { email, otp });
+      return {
+        success: true,
+        message: response.data?.message || 'Email verified successfully.'
+      };
+    } catch (error) {
+      return {
+        success: false,
+        error: parseApiError(error, 'Invalid or expired OTP.')
+      };
+    }
+  };
+
   const signup = async (userData) => {
     try {
       const response = await apiService.post('/auth/signup', userData);
 
+      if (response.data?.token && response.data?.data?.user) {
+        const { token, data } = response.data;
+        safeLocalStorageSet('token', token);
+        apiService.setToken(token);
+        setUser(data.user);
+        persistCachedUser(data.user);
+        setHasStoredToken(true);
+      }
+
       return {
         success: true,
-        message: response.data?.message || 'Signup successful. Please verify your email before logging in.',
+        message: response.data?.message || 'Signup successful.',
         verifyUrl: response.data?.data?.verifyUrl || ''
       };
     } catch (error) {
@@ -244,6 +284,8 @@ export const AuthProvider = ({ children }) => {
     mode,
     hasStoredToken,
     signup,
+    sendSignupOtp,
+    verifySignupOtp,
     login,
     logout,
     switchMode,
